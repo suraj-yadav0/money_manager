@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -7,15 +8,29 @@ import '../config/firebase_config.dart';
 /// Service managing user authentication with Firebase Auth and Guest Mode fallback
 class AuthService {
   static const String _guestModeKey = 'quantro_is_guest_mode';
-  final SharedPreferences? _prefs;
+  static const String _explicitSignOutKey = 'quantro_explicit_sign_out';
+  static const String _lastAuthProviderKey = 'quantro_last_auth_provider';
 
-  AuthService(this._prefs);
+  final SharedPreferences? _prefs;
+  final FirebaseAuth? Function()? _authGetter;
+  final Future<GoogleSignInAccount?> Function()? _silentGoogleSignInFn;
+  final Future<GoogleSignInAccount?> Function()? _interactiveGoogleSignInFn;
+  final Future<void> Function()? _googleSignOutFn;
+  Future<User?>? _restoreSessionFuture;
+
+  AuthService(
+    this._prefs, {
+    FirebaseAuth? Function()? authGetter,
+    Future<GoogleSignInAccount?> Function()? silentGoogleSignIn,
+    Future<GoogleSignInAccount?> Function()? interactiveGoogleSignIn,
+    Future<void> Function()? googleSignOut,
+  })  : _authGetter = authGetter,
+        _silentGoogleSignInFn = silentGoogleSignIn,
+        _interactiveGoogleSignInFn = interactiveGoogleSignIn,
+        _googleSignOutFn = googleSignOut;
 
   /// Get current authenticated Firebase user
-  User? get currentUser {
-    if (!FirebaseConfig.isConfigured) return null;
-    return FirebaseConfig.auth?.currentUser;
-  }
+  User? get currentUser => auth?.currentUser;
 
   /// Check if user is currently logged in via Firebase
   bool get isLoggedIn => currentUser != null;
@@ -23,23 +38,27 @@ class AuthService {
   /// Check if user has selected Guest (Offline-Only) Mode
   bool get isGuestMode => _prefs?.getBool(_guestModeKey) ?? false;
 
+  /// Whether the user explicitly signed out in this install
+  bool get hasExplicitlySignedOut => _prefs?.getBool(_explicitSignOutKey) ?? false;
+
+  /// Last interactive provider used ('google' or 'email')
+  String? get lastAuthProvider => _prefs?.getString(_lastAuthProviderKey);
+
   /// Auth state change stream
-  Stream<User?>? get authStateStream {
-    if (!FirebaseConfig.isConfigured) return null;
-    return FirebaseConfig.auth?.authStateChanges();
-  }
+  Stream<User?>? get authStateStream => auth?.authStateChanges();
 
   /// Sign up with Email and Password
   Future<UserCredential> signUpWithEmail({
     required String email,
     required String password,
   }) async {
-    final auth = _requireFirebase();
-    final credential = await auth.createUserWithEmailAndPassword(
+    final firebaseAuth = _requireFirebase();
+    final credential = await firebaseAuth.createUserWithEmailAndPassword(
       email: email.trim(),
       password: password,
     );
-    // Exit guest mode upon successful account creation
+    await _prefs?.setBool(_explicitSignOutKey, false);
+    await _prefs?.setString(_lastAuthProviderKey, 'email');
     await setGuestMode(false);
     return credential;
   }
@@ -49,12 +68,13 @@ class AuthService {
     required String email,
     required String password,
   }) async {
-    final auth = _requireFirebase();
-    final credential = await auth.signInWithEmailAndPassword(
+    final firebaseAuth = _requireFirebase();
+    final credential = await firebaseAuth.signInWithEmailAndPassword(
       email: email.trim(),
       password: password,
     );
-    // Exit guest mode upon successful login
+    await _prefs?.setBool(_explicitSignOutKey, false);
+    await _prefs?.setString(_lastAuthProviderKey, 'email');
     await setGuestMode(false);
     return credential;
   }
@@ -66,14 +86,16 @@ class AuthService {
 
   /// Sign in with Google OAuth
   Future<bool> signInWithGoogle() async {
-    final auth = _requireFirebase();
+    final firebaseAuth = _requireFirebase();
     try {
       if (kIsWeb) {
         final googleProvider = GoogleAuthProvider();
         googleProvider.setCustomParameters({'prompt': 'select_account'});
         try {
-          final userCredential = await auth.signInWithPopup(googleProvider);
+          final userCredential = await firebaseAuth.signInWithPopup(googleProvider);
           if (userCredential.user == null) return false;
+          await _prefs?.setBool(_explicitSignOutKey, false);
+          await _prefs?.setString(_lastAuthProviderKey, 'google');
           await setGuestMode(false);
           return true;
         } on FirebaseAuthException catch (e) {
@@ -81,7 +103,7 @@ class AuthService {
             return false;
           }
           if (e.code == 'popup-blocked') {
-            await auth.signInWithRedirect(googleProvider);
+            await firebaseAuth.signInWithRedirect(googleProvider);
             return true;
           }
           if (e.code == 'unauthorized-domain') {
@@ -93,16 +115,23 @@ class AuthService {
         }
       }
 
-      final googleUser = await _googleSignIn.signIn();
+      final googleUser = await (_interactiveGoogleSignInFn != null
+          ? _interactiveGoogleSignInFn()
+          : _googleSignIn.signIn());
       if (googleUser == null) return false;
 
       final googleAuth = await googleUser.authentication;
+      if (googleAuth.accessToken == null && googleAuth.idToken == null) {
+        throw Exception('Google authentication did not return valid tokens. Please try again.');
+      }
       final credential = GoogleAuthProvider.credential(
         accessToken: googleAuth.accessToken,
         idToken: googleAuth.idToken,
       );
 
-      await auth.signInWithCredential(credential);
+      await firebaseAuth.signInWithCredential(credential);
+      await _prefs?.setBool(_explicitSignOutKey, false);
+      await _prefs?.setString(_lastAuthProviderKey, 'google');
       await setGuestMode(false);
       return true;
     } catch (e) {
@@ -117,6 +146,69 @@ class AuthService {
     }
   }
 
+  /// Attempt to silently restore a persisted Firebase / Google session on launch.
+  /// Returns null when the user has not logged in, is in guest mode, or explicitly signed out.
+  Future<User?> restoreSession() {
+    if (_restoreSessionFuture != null) {
+      return _restoreSessionFuture!;
+    }
+    final future = _performRestoreSession();
+    _restoreSessionFuture = future;
+    return future.whenComplete(() {
+      if (identical(_restoreSessionFuture, future)) {
+        _restoreSessionFuture = null;
+      }
+    });
+  }
+
+  Future<User?> _performRestoreSession() async {
+    if (isGuestMode || hasExplicitlySignedOut) {
+      return null;
+    }
+
+    final firebaseAuth = auth;
+    if (firebaseAuth == null) {
+      return null;
+    }
+
+    final existingUser = firebaseAuth.currentUser;
+    if (existingUser != null) {
+      return existingUser;
+    }
+
+    if (kIsWeb) {
+      return null;
+    }
+
+    try {
+      final silentSignIn = _silentGoogleSignInFn ?? () => _googleSignIn.signInSilently();
+      final googleUser = await silentSignIn().timeout(const Duration(seconds: 4));
+      if (googleUser == null) {
+        return null;
+      }
+
+      final googleAuth = await googleUser.authentication.timeout(const Duration(seconds: 4));
+      if (googleAuth.accessToken == null && googleAuth.idToken == null) {
+        return null;
+      }
+
+      final credential = GoogleAuthProvider.credential(
+        accessToken: googleAuth.accessToken,
+        idToken: googleAuth.idToken,
+      );
+      final userCredential =
+          await firebaseAuth.signInWithCredential(credential).timeout(const Duration(seconds: 6));
+
+      await _prefs?.setBool(_explicitSignOutKey, false);
+      await _prefs?.setString(_lastAuthProviderKey, 'google');
+      await setGuestMode(false);
+      return userCredential.user ?? firebaseAuth.currentUser;
+    } catch (e) {
+      debugPrint('Silent Google session restore skipped: $e');
+      return firebaseAuth.currentUser;
+    }
+  }
+
   /// Check if user has password authentication provider
   bool get isPasswordUser {
     final user = currentUser;
@@ -126,14 +218,14 @@ class AuthService {
 
   /// Send password reset email
   Future<void> resetPassword(String email) async {
-    final auth = _requireFirebase();
-    await auth.sendPasswordResetEmail(email: email.trim());
+    final firebaseAuth = _requireFirebase();
+    await firebaseAuth.sendPasswordResetEmail(email: email.trim());
   }
 
   /// Verify password reset code received from email link
   Future<String> verifyPasswordResetCode(String code) async {
-    final auth = _requireFirebase();
-    return await auth.verifyPasswordResetCode(code);
+    final firebaseAuth = _requireFirebase();
+    return await firebaseAuth.verifyPasswordResetCode(code);
   }
 
   /// Confirm password reset with new password using code from email
@@ -141,8 +233,8 @@ class AuthService {
     required String code,
     required String newPassword,
   }) async {
-    final auth = _requireFirebase();
-    await auth.confirmPasswordReset(
+    final firebaseAuth = _requireFirebase();
+    await firebaseAuth.confirmPasswordReset(
       code: code,
       newPassword: newPassword,
     );
@@ -168,18 +260,23 @@ class AuthService {
   /// Enable or disable Guest Mode
   Future<void> setGuestMode(bool value) async {
     await _prefs?.setBool(_guestModeKey, value);
+    if (value) {
+      await _prefs?.setBool(_explicitSignOutKey, false);
+    }
   }
 
   /// Sign out from Firebase account
   Future<void> signOut() async {
-    if (FirebaseConfig.isConfigured && auth != null) {
+    await _prefs?.setBool(_explicitSignOutKey, true);
+    await _prefs?.remove(_lastAuthProviderKey);
+    if (auth != null) {
       await auth!.signOut();
-      if (!kIsWeb) {
-        try {
-          await _googleSignIn.signOut();
-        } catch (e) {
-          debugPrint('Google sign out error: $e');
-        }
+    }
+    if (!kIsWeb) {
+      try {
+        await (_googleSignOutFn != null ? _googleSignOutFn() : _googleSignIn.signOut());
+      } catch (e) {
+        debugPrint('Google sign out error: $e');
       }
     }
     // Note: signing out does not force guest mode automatically; user goes to AuthScreen
@@ -187,7 +284,7 @@ class AuthService {
   }
 
   FirebaseAuth _requireFirebase() {
-    final instance = FirebaseConfig.auth;
+    final instance = auth;
     if (instance == null) {
       throw Exception(
         'Firebase is not configured yet. Please configure credentials in Settings or continue in Offline Guest Mode.',
@@ -196,5 +293,5 @@ class AuthService {
     return instance;
   }
 
-  FirebaseAuth? get auth => FirebaseConfig.auth;
+  FirebaseAuth? get auth => _authGetter != null ? _authGetter() : FirebaseConfig.auth;
 }

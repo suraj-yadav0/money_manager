@@ -7,6 +7,7 @@ import './css/pages.css';
 
 import { StateManager } from './state.js';
 import { AuthService } from './auth.js';
+import { auth } from './firebase-config.js';
 import { DbService } from './db.js';
 import { Router } from './router.js';
 import { ResetPasswordModal } from './pages/reset-password-modal.js';
@@ -83,6 +84,17 @@ async function initApp() {
 
     // Demo data is strictly in-memory; wipe any guest storage keys
     StateManager.clearGuestLocalStorage();
+  }
+
+  // Wait briefly for Firebase Auth persistence hydration before initial route render
+  if (!StateManager.state.isGuestMode && !StateManager.state.isDemoMode && auth && typeof auth.authStateReady === 'function') {
+    await Promise.race([
+      auth.authStateReady().catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 1200)),
+    ]);
+    if (auth.currentUser) {
+      StateManager.state.user = auth.currentUser;
+    }
   }
   
   // 1. Initialize client-side SPA routing inside '#app' element

@@ -59,25 +59,46 @@ class AuthWrapper extends ConsumerWidget {
 
     final authStateAsync = ref.watch(authStateStreamProvider);
 
+    Widget buildUnauthenticatedFlow() {
+      final isOnboardedAsync = ref.watch(isOnboardedProvider);
+      return isOnboardedAsync.when(
+        data: (isOnboarded) {
+          if (!isOnboarded) {
+            return const OnboardingScreen();
+          }
+          return const AuthScreen();
+        },
+        loading: () => const _SplashScreen(),
+        error: (err, stack) => const OnboardingScreen(),
+      );
+    }
+
     return authStateAsync.when(
       data: (user) {
-        if (user != null) {
+        final activeUser = user ?? ref.read(authServiceProvider).currentUser;
+        if (activeUser != null) {
           return const AppShell();
         }
 
-        final isOnboardedAsync = ref.watch(isOnboardedProvider);
-        return isOnboardedAsync.when(
-          data: (isOnboarded) {
-            if (!isOnboarded) {
-              return const OnboardingScreen();
+        final restoreAsync = ref.watch(sessionRestoreProvider);
+        return restoreAsync.when(
+          data: (restoredUser) {
+            if (restoredUser != null) {
+              return const AppShell();
             }
-            return const AuthScreen();
+            return buildUnauthenticatedFlow();
           },
           loading: () => const _SplashScreen(),
-          error: (err, stack) => const OnboardingScreen(),
+          error: (err, stack) => buildUnauthenticatedFlow(),
         );
       },
-      loading: () => const _SplashScreen(),
+      loading: () {
+        final activeUser = ref.read(authServiceProvider).currentUser;
+        if (activeUser != null) {
+          return const AppShell();
+        }
+        return const _SplashScreen();
+      },
       error: (err, stack) {
         final currentUser = ref.watch(currentUserProvider);
         if (currentUser != null) {

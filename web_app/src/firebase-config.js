@@ -1,6 +1,6 @@
 /* Dynamic Firebase Initialization: supports Default Cloud, Bring Your Own Firebase (BYOF), and Local-Only mode */
 import { initializeApp, getApps } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, signInWithCredential, setPersistence, browserLocalPersistence } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 
 export const CUSTOM_FIREBASE_KEY = 'quantro_custom_firebase_config';
@@ -86,6 +86,9 @@ try {
   const activeConfig = getActiveFirebaseConfig();
   appInstance = getApps().length > 0 ? getApps()[0] : initializeApp(activeConfig);
   authInstance = getAuth(appInstance);
+  if (typeof window !== 'undefined' && authInstance) {
+    setPersistence(authInstance, browserLocalPersistence).catch(() => {});
+  }
   dbInstance = getFirestore(appInstance);
   googleAuthProviderInstance = new GoogleAuthProvider();
   googleAuthProviderInstance.setCustomParameters({ prompt: 'select_account' });

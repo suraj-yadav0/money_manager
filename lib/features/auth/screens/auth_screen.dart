@@ -49,6 +49,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           email: _emailController.text,
           password: _passwordController.text,
         );
+        await ref.read(guestModeProvider.notifier).disableGuestMode();
         final db = ref.read(databaseProvider);
         await db.into(db.userSettings).insertOnConflictUpdate(
           UserSettingsCompanion(
@@ -70,12 +71,16 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
               backgroundColor: Colors.green,
             ),
           );
+          if (Navigator.of(context).canPop()) {
+            Navigator.of(context).popUntil((route) => route.isFirst);
+          }
         }
       } else {
         await authService.signInWithEmail(
           email: _emailController.text,
           password: _passwordController.text,
         );
+        await ref.read(guestModeProvider.notifier).disableGuestMode();
         final db = ref.read(databaseProvider);
         await db.into(db.userSettings).insertOnConflictUpdate(
           UserSettingsCompanion(
@@ -85,6 +90,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           ),
         );
         ref.invalidate(isOnboardedProvider);
+        if (mounted && Navigator.of(context).canPop()) {
+          Navigator.of(context).popUntil((route) => route.isFirst);
+        }
       }
     } catch (e) {
       setState(() {
@@ -108,6 +116,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     try {
       final success = await authService.signInWithGoogle();
       if (!success) return;
+      await ref.read(guestModeProvider.notifier).disableGuestMode();
       final db = ref.read(databaseProvider);
       await db.into(db.userSettings).insertOnConflictUpdate(
         UserSettingsCompanion(
@@ -117,6 +126,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         ),
       );
       ref.invalidate(isOnboardedProvider);
+      if (mounted && Navigator.of(context).canPop()) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
     } catch (e) {
       setState(() {
         final err = e.toString().replaceAll('Exception:', '').trim();
@@ -140,6 +152,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       ),
     );
     ref.invalidate(isOnboardedProvider);
+    if (mounted && Navigator.of(context).canPop()) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    }
   }
 
   Future<void> _showForgotPasswordDialog() async {

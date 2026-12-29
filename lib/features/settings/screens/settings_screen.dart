@@ -860,6 +860,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                       onPressed: () async {
                         await ref.read(authServiceProvider).signOut();
+                        ref.invalidate(sessionRestoreProvider);
+                        if (context.mounted && Navigator.of(context).canPop()) {
+                          Navigator.of(context).popUntil((route) => route.isFirst);
+                        }
                       },
                     ),
                   ],
@@ -875,6 +879,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                     onPressed: () async {
                       await ref.read(guestModeProvider.notifier).disableGuestMode();
+                      ref.invalidate(sessionRestoreProvider);
+                      if (context.mounted && Navigator.of(context).canPop()) {
+                        Navigator.of(context).popUntil((route) => route.isFirst);
+                      }
                     },
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,

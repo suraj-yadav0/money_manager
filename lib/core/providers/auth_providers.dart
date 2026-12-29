@@ -22,9 +22,18 @@ final authStateStreamProvider = StreamProvider<User?>((ref) {
   return authService.authStateStream ?? Stream.value(null);
 });
 
+/// Attempts a silent Google/Firebase session restore on launch when not signed out
+final sessionRestoreProvider = FutureProvider<User?>((ref) async {
+  final authService = ref.watch(authServiceProvider);
+  return await authService.restoreSession();
+});
+
 /// Current Logged-in Firebase User
 final currentUserProvider = Provider<User?>((ref) {
-  ref.watch(authStateStreamProvider); // trigger rebuild on auth changes
+  final streamUser = ref.watch(authStateStreamProvider).valueOrNull;
+  if (streamUser != null) return streamUser;
+  final restoredUser = ref.watch(sessionRestoreProvider).valueOrNull;
+  if (restoredUser != null) return restoredUser;
   final authService = ref.watch(authServiceProvider);
   return authService.currentUser;
 });
