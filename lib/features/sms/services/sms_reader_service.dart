@@ -364,6 +364,14 @@ class SmsReaderService {
             timestamp: finalDate,
             note: Value(finalNote),
             paymentMode: Value(smsTx.paymentMode ?? 'UPI'),
+            excludeFromExpenses: Value(
+              smsTx.type == 'expense' &&
+                  (catExists?.excludeFromExpenses == true ||
+                      (catExists != null &&
+                          (catExists.name.toLowerCase() == 'savings' ||
+                              catExists.name.toLowerCase() == 'investments' ||
+                              catExists.name.toLowerCase() == 'investment'))),
+            ),
           ),
         );
 

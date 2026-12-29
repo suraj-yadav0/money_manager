@@ -198,6 +198,7 @@ class SyncService {
         'payment_mode': tx.paymentMode,
         'receipt_image_path': tx.receiptImagePath,
         'is_recurring': tx.isRecurring,
+        'exclude_from_expenses': tx.excludeFromExpenses,
         'created_at': tx.createdAt.toIso8601String(),
         'updated_at': (tx.updatedAt ?? DateTime.now()).toIso8601String(),
       };
@@ -336,6 +337,7 @@ class SyncService {
         'monthly_budget': c.monthlyBudget,
         'type': c.type,
         'is_default': c.isDefault,
+        'exclude_from_expenses': c.excludeFromExpenses,
         'updated_at': (c.updatedAt ?? DateTime.now()).toIso8601String(),
       };
 
@@ -492,13 +494,26 @@ class SyncService {
             ? null
             : await (_db.select(_db.categories)..where((c) => c.name.equals(catName))).getSingleOrNull();
 
+        final catType = raw['type'] as String? ?? 'expense';
+        final defaultExclude = catType == 'expense' &&
+            (catName.toLowerCase() == 'savings' ||
+                catName.toLowerCase() == 'investments' ||
+                catName.toLowerCase() == 'investment');
+        final excludeFromExpenses =
+            raw['exclude_from_expenses'] as bool? ?? defaultExclude;
+
         if (existingBySyncId != null) {
           await (_db.update(_db.categories)..where((c) => c.id.equals(existingBySyncId.id))).write(
             CategoriesCompanion(
               icon: Value(raw['icon'] as String? ?? 'category'),
               monthlyBudget: Value((raw['monthly_budget'] as num?)?.toDouble()),
-              type: Value(raw['type'] as String? ?? 'expense'),
+              type: Value(catType),
               isDefault: Value(raw['is_default'] as bool? ?? false),
+              excludeFromExpenses: Value(
+                raw['exclude_from_expenses'] as bool? ??
+                    existingBySyncId.excludeFromExpenses ||
+                    defaultExclude,
+              ),
               isSynced: const Value(true),
             ),
           );
@@ -508,8 +523,13 @@ class SyncService {
               syncId: Value(syncId),
               icon: Value(raw['icon'] as String? ?? 'category'),
               monthlyBudget: Value((raw['monthly_budget'] as num?)?.toDouble()),
-              type: Value(raw['type'] as String? ?? 'expense'),
+              type: Value(catType),
               isDefault: Value(raw['is_default'] as bool? ?? false),
+              excludeFromExpenses: Value(
+                raw['exclude_from_expenses'] as bool? ??
+                    existingByName.excludeFromExpenses ||
+                    defaultExclude,
+              ),
               isSynced: const Value(true),
             ),
           );
@@ -520,8 +540,9 @@ class SyncService {
                   name: catName,
                   icon: raw['icon'] as String? ?? 'category',
                   monthlyBudget: Value((raw['monthly_budget'] as num?)?.toDouble()),
-                  type: Value(raw['type'] as String? ?? 'expense'),
+                  type: Value(catType),
                   isDefault: Value(raw['is_default'] as bool? ?? false),
+                  excludeFromExpenses: Value(excludeFromExpenses),
                   isSynced: const Value(true),
                 ),
               );
@@ -681,6 +702,9 @@ class SyncService {
                   paymentMode: Value(raw['payment_mode'] as String?),
                   receiptImagePath: Value(raw['receipt_image_path'] as String?),
                   isRecurring: Value(raw['is_recurring'] as bool? ?? false),
+                  excludeFromExpenses: Value(
+                    raw['exclude_from_expenses'] as bool? ?? false,
+                  ),
                   isSynced: const Value(true),
                   createdAt: Value(createdAt),
                   updatedAt: Value(updatedAt),
@@ -700,6 +724,10 @@ class SyncService {
               paymentMode: Value(raw['payment_mode'] as String?),
               receiptImagePath: Value(raw['receipt_image_path'] as String?),
               isRecurring: Value(raw['is_recurring'] as bool? ?? false),
+              excludeFromExpenses: Value(
+                raw['exclude_from_expenses'] as bool? ??
+                    matchTx.excludeFromExpenses,
+              ),
               isSynced: const Value(true),
               updatedAt: Value(updatedAt),
             ),

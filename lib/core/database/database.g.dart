@@ -86,6 +86,20 @@ class $CategoriesTable extends Categories
     ),
     defaultValue: const Constant(true),
   );
+  static const VerificationMeta _excludeFromExpensesMeta =
+      const VerificationMeta('excludeFromExpenses');
+  @override
+  late final GeneratedColumn<bool> excludeFromExpenses = GeneratedColumn<bool>(
+    'exclude_from_expenses',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("exclude_from_expenses" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _isSyncedMeta = const VerificationMeta(
     'isSynced',
   );
@@ -122,6 +136,7 @@ class $CategoriesTable extends Categories
     monthlyBudget,
     type,
     isDefault,
+    excludeFromExpenses,
     isSynced,
     updatedAt,
   ];
@@ -183,6 +198,15 @@ class $CategoriesTable extends Categories
         isDefault.isAcceptableOrUnknown(data['is_default']!, _isDefaultMeta),
       );
     }
+    if (data.containsKey('exclude_from_expenses')) {
+      context.handle(
+        _excludeFromExpensesMeta,
+        excludeFromExpenses.isAcceptableOrUnknown(
+          data['exclude_from_expenses']!,
+          _excludeFromExpensesMeta,
+        ),
+      );
+    }
     if (data.containsKey('is_synced')) {
       context.handle(
         _isSyncedMeta,
@@ -232,6 +256,10 @@ class $CategoriesTable extends Categories
         DriftSqlType.bool,
         data['${effectivePrefix}is_default'],
       )!,
+      excludeFromExpenses: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}exclude_from_expenses'],
+      )!,
       isSynced: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}is_synced'],
@@ -257,6 +285,7 @@ class Category extends DataClass implements Insertable<Category> {
   final double? monthlyBudget;
   final String type;
   final bool isDefault;
+  final bool excludeFromExpenses;
   final bool isSynced;
   final DateTime? updatedAt;
   const Category({
@@ -267,6 +296,7 @@ class Category extends DataClass implements Insertable<Category> {
     this.monthlyBudget,
     required this.type,
     required this.isDefault,
+    required this.excludeFromExpenses,
     required this.isSynced,
     this.updatedAt,
   });
@@ -284,6 +314,7 @@ class Category extends DataClass implements Insertable<Category> {
     }
     map['type'] = Variable<String>(type);
     map['is_default'] = Variable<bool>(isDefault);
+    map['exclude_from_expenses'] = Variable<bool>(excludeFromExpenses);
     map['is_synced'] = Variable<bool>(isSynced);
     if (!nullToAbsent || updatedAt != null) {
       map['updated_at'] = Variable<DateTime>(updatedAt);
@@ -304,6 +335,7 @@ class Category extends DataClass implements Insertable<Category> {
           : Value(monthlyBudget),
       type: Value(type),
       isDefault: Value(isDefault),
+      excludeFromExpenses: Value(excludeFromExpenses),
       isSynced: Value(isSynced),
       updatedAt: updatedAt == null && nullToAbsent
           ? const Value.absent()
@@ -324,6 +356,7 @@ class Category extends DataClass implements Insertable<Category> {
       monthlyBudget: serializer.fromJson<double?>(json['monthlyBudget']),
       type: serializer.fromJson<String>(json['type']),
       isDefault: serializer.fromJson<bool>(json['isDefault']),
+      excludeFromExpenses: serializer.fromJson<bool>(json['excludeFromExpenses']),
       isSynced: serializer.fromJson<bool>(json['isSynced']),
       updatedAt: serializer.fromJson<DateTime?>(json['updatedAt']),
     );
@@ -339,6 +372,7 @@ class Category extends DataClass implements Insertable<Category> {
       'monthlyBudget': serializer.toJson<double?>(monthlyBudget),
       'type': serializer.toJson<String>(type),
       'isDefault': serializer.toJson<bool>(isDefault),
+      'excludeFromExpenses': serializer.toJson<bool>(excludeFromExpenses),
       'isSynced': serializer.toJson<bool>(isSynced),
       'updatedAt': serializer.toJson<DateTime?>(updatedAt),
     };
@@ -352,6 +386,7 @@ class Category extends DataClass implements Insertable<Category> {
     Value<double?> monthlyBudget = const Value.absent(),
     String? type,
     bool? isDefault,
+    bool? excludeFromExpenses,
     bool? isSynced,
     Value<DateTime?> updatedAt = const Value.absent(),
   }) => Category(
@@ -364,6 +399,7 @@ class Category extends DataClass implements Insertable<Category> {
         : this.monthlyBudget,
     type: type ?? this.type,
     isDefault: isDefault ?? this.isDefault,
+    excludeFromExpenses: excludeFromExpenses ?? this.excludeFromExpenses,
     isSynced: isSynced ?? this.isSynced,
     updatedAt: updatedAt.present ? updatedAt.value : this.updatedAt,
   );
@@ -378,6 +414,9 @@ class Category extends DataClass implements Insertable<Category> {
           : this.monthlyBudget,
       type: data.type.present ? data.type.value : this.type,
       isDefault: data.isDefault.present ? data.isDefault.value : this.isDefault,
+      excludeFromExpenses: data.excludeFromExpenses.present
+          ? data.excludeFromExpenses.value
+          : this.excludeFromExpenses,
       isSynced: data.isSynced.present ? data.isSynced.value : this.isSynced,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
@@ -393,6 +432,7 @@ class Category extends DataClass implements Insertable<Category> {
           ..write('monthlyBudget: $monthlyBudget, ')
           ..write('type: $type, ')
           ..write('isDefault: $isDefault, ')
+          ..write('excludeFromExpenses: $excludeFromExpenses, ')
           ..write('isSynced: $isSynced, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -408,6 +448,7 @@ class Category extends DataClass implements Insertable<Category> {
     monthlyBudget,
     type,
     isDefault,
+    excludeFromExpenses,
     isSynced,
     updatedAt,
   );
@@ -422,6 +463,7 @@ class Category extends DataClass implements Insertable<Category> {
           other.monthlyBudget == this.monthlyBudget &&
           other.type == this.type &&
           other.isDefault == this.isDefault &&
+          other.excludeFromExpenses == this.excludeFromExpenses &&
           other.isSynced == this.isSynced &&
           other.updatedAt == this.updatedAt);
 }
@@ -434,6 +476,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
   final Value<double?> monthlyBudget;
   final Value<String> type;
   final Value<bool> isDefault;
+  final Value<bool> excludeFromExpenses;
   final Value<bool> isSynced;
   final Value<DateTime?> updatedAt;
   const CategoriesCompanion({
@@ -444,6 +487,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     this.monthlyBudget = const Value.absent(),
     this.type = const Value.absent(),
     this.isDefault = const Value.absent(),
+    this.excludeFromExpenses = const Value.absent(),
     this.isSynced = const Value.absent(),
     this.updatedAt = const Value.absent(),
   });
@@ -455,6 +499,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     this.monthlyBudget = const Value.absent(),
     this.type = const Value.absent(),
     this.isDefault = const Value.absent(),
+    this.excludeFromExpenses = const Value.absent(),
     this.isSynced = const Value.absent(),
     this.updatedAt = const Value.absent(),
   }) : name = Value(name),
@@ -467,6 +512,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     Expression<double>? monthlyBudget,
     Expression<String>? type,
     Expression<bool>? isDefault,
+    Expression<bool>? excludeFromExpenses,
     Expression<bool>? isSynced,
     Expression<DateTime>? updatedAt,
   }) {
@@ -478,6 +524,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
       if (monthlyBudget != null) 'monthly_budget': monthlyBudget,
       if (type != null) 'type': type,
       if (isDefault != null) 'is_default': isDefault,
+      if (excludeFromExpenses != null) 'exclude_from_expenses': excludeFromExpenses,
       if (isSynced != null) 'is_synced': isSynced,
       if (updatedAt != null) 'updated_at': updatedAt,
     });
@@ -491,6 +538,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     Value<double?>? monthlyBudget,
     Value<String>? type,
     Value<bool>? isDefault,
+    Value<bool>? excludeFromExpenses,
     Value<bool>? isSynced,
     Value<DateTime?>? updatedAt,
   }) {
@@ -502,6 +550,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
       monthlyBudget: monthlyBudget ?? this.monthlyBudget,
       type: type ?? this.type,
       isDefault: isDefault ?? this.isDefault,
+      excludeFromExpenses: excludeFromExpenses ?? this.excludeFromExpenses,
       isSynced: isSynced ?? this.isSynced,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -531,6 +580,9 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     if (isDefault.present) {
       map['is_default'] = Variable<bool>(isDefault.value);
     }
+    if (excludeFromExpenses.present) {
+      map['exclude_from_expenses'] = Variable<bool>(excludeFromExpenses.value);
+    }
     if (isSynced.present) {
       map['is_synced'] = Variable<bool>(isSynced.value);
     }
@@ -550,6 +602,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
           ..write('monthlyBudget: $monthlyBudget, ')
           ..write('type: $type, ')
           ..write('isDefault: $isDefault, ')
+          ..write('excludeFromExpenses: $excludeFromExpenses, ')
           ..write('isSynced: $isSynced, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -2499,6 +2552,20 @@ class $TransactionsTable extends Transactions
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _excludeFromExpensesMeta =
+      const VerificationMeta('excludeFromExpenses');
+  @override
+  late final GeneratedColumn<bool> excludeFromExpenses = GeneratedColumn<bool>(
+    'exclude_from_expenses',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("exclude_from_expenses" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _isSyncedMeta = const VerificationMeta(
     'isSynced',
   );
@@ -2552,6 +2619,7 @@ class $TransactionsTable extends Transactions
     paymentMode,
     receiptImagePath,
     isRecurring,
+    excludeFromExpenses,
     isSynced,
     createdAt,
     updatedAt,
@@ -2654,6 +2722,15 @@ class $TransactionsTable extends Transactions
         ),
       );
     }
+    if (data.containsKey('exclude_from_expenses')) {
+      context.handle(
+        _excludeFromExpensesMeta,
+        excludeFromExpenses.isAcceptableOrUnknown(
+          data['exclude_from_expenses']!,
+          _excludeFromExpensesMeta,
+        ),
+      );
+    }
     if (data.containsKey('is_synced')) {
       context.handle(
         _isSyncedMeta,
@@ -2729,6 +2806,10 @@ class $TransactionsTable extends Transactions
         DriftSqlType.bool,
         data['${effectivePrefix}is_recurring'],
       )!,
+      excludeFromExpenses: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}exclude_from_expenses'],
+      )!,
       isSynced: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}is_synced'],
@@ -2763,6 +2844,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
   final String? paymentMode;
   final String? receiptImagePath;
   final bool isRecurring;
+  final bool excludeFromExpenses;
   final bool isSynced;
   final DateTime createdAt;
   final DateTime? updatedAt;
@@ -2779,6 +2861,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     this.paymentMode,
     this.receiptImagePath,
     required this.isRecurring,
+    required this.excludeFromExpenses,
     required this.isSynced,
     required this.createdAt,
     this.updatedAt,
@@ -2810,6 +2893,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       map['receipt_image_path'] = Variable<String>(receiptImagePath);
     }
     map['is_recurring'] = Variable<bool>(isRecurring);
+    map['exclude_from_expenses'] = Variable<bool>(excludeFromExpenses);
     map['is_synced'] = Variable<bool>(isSynced);
     map['created_at'] = Variable<DateTime>(createdAt);
     if (!nullToAbsent || updatedAt != null) {
@@ -2842,6 +2926,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
           ? const Value.absent()
           : Value(receiptImagePath),
       isRecurring: Value(isRecurring),
+      excludeFromExpenses: Value(excludeFromExpenses),
       isSynced: Value(isSynced),
       createdAt: Value(createdAt),
       updatedAt: updatedAt == null && nullToAbsent
@@ -2868,6 +2953,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       paymentMode: serializer.fromJson<String?>(json['paymentMode']),
       receiptImagePath: serializer.fromJson<String?>(json['receiptImagePath']),
       isRecurring: serializer.fromJson<bool>(json['isRecurring']),
+      excludeFromExpenses: serializer.fromJson<bool>(json['excludeFromExpenses']),
       isSynced: serializer.fromJson<bool>(json['isSynced']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime?>(json['updatedAt']),
@@ -2889,6 +2975,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       'paymentMode': serializer.toJson<String?>(paymentMode),
       'receiptImagePath': serializer.toJson<String?>(receiptImagePath),
       'isRecurring': serializer.toJson<bool>(isRecurring),
+      'excludeFromExpenses': serializer.toJson<bool>(excludeFromExpenses),
       'isSynced': serializer.toJson<bool>(isSynced),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime?>(updatedAt),
@@ -2908,6 +2995,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     Value<String?> paymentMode = const Value.absent(),
     Value<String?> receiptImagePath = const Value.absent(),
     bool? isRecurring,
+    bool? excludeFromExpenses,
     bool? isSynced,
     DateTime? createdAt,
     Value<DateTime?> updatedAt = const Value.absent(),
@@ -2926,6 +3014,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
         ? receiptImagePath.value
         : this.receiptImagePath,
     isRecurring: isRecurring ?? this.isRecurring,
+    excludeFromExpenses: excludeFromExpenses ?? this.excludeFromExpenses,
     isSynced: isSynced ?? this.isSynced,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt.present ? updatedAt.value : this.updatedAt,
@@ -2952,6 +3041,9 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       isRecurring: data.isRecurring.present
           ? data.isRecurring.value
           : this.isRecurring,
+      excludeFromExpenses: data.excludeFromExpenses.present
+          ? data.excludeFromExpenses.value
+          : this.excludeFromExpenses,
       isSynced: data.isSynced.present ? data.isSynced.value : this.isSynced,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
@@ -2973,6 +3065,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
           ..write('paymentMode: $paymentMode, ')
           ..write('receiptImagePath: $receiptImagePath, ')
           ..write('isRecurring: $isRecurring, ')
+          ..write('excludeFromExpenses: $excludeFromExpenses, ')
           ..write('isSynced: $isSynced, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
@@ -2994,6 +3087,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     paymentMode,
     receiptImagePath,
     isRecurring,
+    excludeFromExpenses,
     isSynced,
     createdAt,
     updatedAt,
@@ -3014,6 +3108,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
           other.paymentMode == this.paymentMode &&
           other.receiptImagePath == this.receiptImagePath &&
           other.isRecurring == this.isRecurring &&
+          other.excludeFromExpenses == this.excludeFromExpenses &&
           other.isSynced == this.isSynced &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt);
@@ -3032,6 +3127,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
   final Value<String?> paymentMode;
   final Value<String?> receiptImagePath;
   final Value<bool> isRecurring;
+  final Value<bool> excludeFromExpenses;
   final Value<bool> isSynced;
   final Value<DateTime> createdAt;
   final Value<DateTime?> updatedAt;
@@ -3048,6 +3144,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     this.paymentMode = const Value.absent(),
     this.receiptImagePath = const Value.absent(),
     this.isRecurring = const Value.absent(),
+    this.excludeFromExpenses = const Value.absent(),
     this.isSynced = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -3065,6 +3162,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     this.paymentMode = const Value.absent(),
     this.receiptImagePath = const Value.absent(),
     this.isRecurring = const Value.absent(),
+    this.excludeFromExpenses = const Value.absent(),
     this.isSynced = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -3085,6 +3183,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     Expression<String>? paymentMode,
     Expression<String>? receiptImagePath,
     Expression<bool>? isRecurring,
+    Expression<bool>? excludeFromExpenses,
     Expression<bool>? isSynced,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
@@ -3102,6 +3201,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
       if (paymentMode != null) 'payment_mode': paymentMode,
       if (receiptImagePath != null) 'receipt_image_path': receiptImagePath,
       if (isRecurring != null) 'is_recurring': isRecurring,
+      if (excludeFromExpenses != null) 'exclude_from_expenses': excludeFromExpenses,
       if (isSynced != null) 'is_synced': isSynced,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -3121,6 +3221,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     Value<String?>? paymentMode,
     Value<String?>? receiptImagePath,
     Value<bool>? isRecurring,
+    Value<bool>? excludeFromExpenses,
     Value<bool>? isSynced,
     Value<DateTime>? createdAt,
     Value<DateTime?>? updatedAt,
@@ -3138,6 +3239,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
       paymentMode: paymentMode ?? this.paymentMode,
       receiptImagePath: receiptImagePath ?? this.receiptImagePath,
       isRecurring: isRecurring ?? this.isRecurring,
+      excludeFromExpenses: excludeFromExpenses ?? this.excludeFromExpenses,
       isSynced: isSynced ?? this.isSynced,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -3183,6 +3285,9 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     if (isRecurring.present) {
       map['is_recurring'] = Variable<bool>(isRecurring.value);
     }
+    if (excludeFromExpenses.present) {
+      map['exclude_from_expenses'] = Variable<bool>(excludeFromExpenses.value);
+    }
     if (isSynced.present) {
       map['is_synced'] = Variable<bool>(isSynced.value);
     }
@@ -3210,6 +3315,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
           ..write('paymentMode: $paymentMode, ')
           ..write('receiptImagePath: $receiptImagePath, ')
           ..write('isRecurring: $isRecurring, ')
+          ..write('excludeFromExpenses: $excludeFromExpenses, ')
           ..write('isSynced: $isSynced, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
@@ -6652,6 +6758,7 @@ typedef $$CategoriesTableCreateCompanionBuilder =
       Value<double?> monthlyBudget,
       Value<String> type,
       Value<bool> isDefault,
+      Value<bool> excludeFromExpenses,
       Value<bool> isSynced,
       Value<DateTime?> updatedAt,
     });
@@ -6664,6 +6771,7 @@ typedef $$CategoriesTableUpdateCompanionBuilder =
       Value<double?> monthlyBudget,
       Value<String> type,
       Value<bool> isDefault,
+      Value<bool> excludeFromExpenses,
       Value<bool> isSynced,
       Value<DateTime?> updatedAt,
     });
@@ -6785,6 +6893,11 @@ class $$CategoriesTableFilterComposer
 
   ColumnFilters<bool> get isDefault => $composableBuilder(
     column: $table.isDefault,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get excludeFromExpenses => $composableBuilder(
+    column: $table.excludeFromExpenses,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6918,6 +7031,11 @@ class $$CategoriesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get excludeFromExpenses => $composableBuilder(
+    column: $table.excludeFromExpenses,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get isSynced => $composableBuilder(
     column: $table.isSynced,
     builder: (column) => ColumnOrderings(column),
@@ -6960,6 +7078,11 @@ class $$CategoriesTableAnnotationComposer
 
   GeneratedColumn<bool> get isDefault =>
       $composableBuilder(column: $table.isDefault, builder: (column) => column);
+
+  GeneratedColumn<bool> get excludeFromExpenses => $composableBuilder(
+    column: $table.excludeFromExpenses,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<bool> get isSynced =>
       $composableBuilder(column: $table.isSynced, builder: (column) => column);
@@ -7083,6 +7206,7 @@ class $$CategoriesTableTableManager
                 Value<double?> monthlyBudget = const Value.absent(),
                 Value<String> type = const Value.absent(),
                 Value<bool> isDefault = const Value.absent(),
+                Value<bool> excludeFromExpenses = const Value.absent(),
                 Value<bool> isSynced = const Value.absent(),
                 Value<DateTime?> updatedAt = const Value.absent(),
               }) => CategoriesCompanion(
@@ -7093,6 +7217,7 @@ class $$CategoriesTableTableManager
                 monthlyBudget: monthlyBudget,
                 type: type,
                 isDefault: isDefault,
+                excludeFromExpenses: excludeFromExpenses,
                 isSynced: isSynced,
                 updatedAt: updatedAt,
               ),
@@ -7105,6 +7230,7 @@ class $$CategoriesTableTableManager
                 Value<double?> monthlyBudget = const Value.absent(),
                 Value<String> type = const Value.absent(),
                 Value<bool> isDefault = const Value.absent(),
+                Value<bool> excludeFromExpenses = const Value.absent(),
                 Value<bool> isSynced = const Value.absent(),
                 Value<DateTime?> updatedAt = const Value.absent(),
               }) => CategoriesCompanion.insert(
@@ -7115,6 +7241,7 @@ class $$CategoriesTableTableManager
                 monthlyBudget: monthlyBudget,
                 type: type,
                 isDefault: isDefault,
+                excludeFromExpenses: excludeFromExpenses,
                 isSynced: isSynced,
                 updatedAt: updatedAt,
               ),
@@ -8471,6 +8598,7 @@ typedef $$TransactionsTableCreateCompanionBuilder =
       Value<String?> paymentMode,
       Value<String?> receiptImagePath,
       Value<bool> isRecurring,
+      Value<bool> excludeFromExpenses,
       Value<bool> isSynced,
       Value<DateTime> createdAt,
       Value<DateTime?> updatedAt,
@@ -8489,6 +8617,7 @@ typedef $$TransactionsTableUpdateCompanionBuilder =
       Value<String?> paymentMode,
       Value<String?> receiptImagePath,
       Value<bool> isRecurring,
+      Value<bool> excludeFromExpenses,
       Value<bool> isSynced,
       Value<DateTime> createdAt,
       Value<DateTime?> updatedAt,
@@ -8629,6 +8758,11 @@ class $$TransactionsTableFilterComposer
 
   ColumnFilters<bool> get isRecurring => $composableBuilder(
     column: $table.isRecurring,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get excludeFromExpenses => $composableBuilder(
+    column: $table.excludeFromExpenses,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8796,6 +8930,11 @@ class $$TransactionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get excludeFromExpenses => $composableBuilder(
+    column: $table.excludeFromExpenses,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get isSynced => $composableBuilder(
     column: $table.isSynced,
     builder: (column) => ColumnOrderings(column),
@@ -8920,6 +9059,11 @@ class $$TransactionsTableAnnotationComposer
 
   GeneratedColumn<bool> get isRecurring => $composableBuilder(
     column: $table.isRecurring,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get excludeFromExpenses => $composableBuilder(
+    column: $table.excludeFromExpenses,
     builder: (column) => column,
   );
 
@@ -9072,6 +9216,7 @@ class $$TransactionsTableTableManager
                 Value<String?> paymentMode = const Value.absent(),
                 Value<String?> receiptImagePath = const Value.absent(),
                 Value<bool> isRecurring = const Value.absent(),
+                Value<bool> excludeFromExpenses = const Value.absent(),
                 Value<bool> isSynced = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime?> updatedAt = const Value.absent(),
@@ -9088,6 +9233,7 @@ class $$TransactionsTableTableManager
                 paymentMode: paymentMode,
                 receiptImagePath: receiptImagePath,
                 isRecurring: isRecurring,
+                excludeFromExpenses: excludeFromExpenses,
                 isSynced: isSynced,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -9106,6 +9252,7 @@ class $$TransactionsTableTableManager
                 Value<String?> paymentMode = const Value.absent(),
                 Value<String?> receiptImagePath = const Value.absent(),
                 Value<bool> isRecurring = const Value.absent(),
+                Value<bool> excludeFromExpenses = const Value.absent(),
                 Value<bool> isSynced = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime?> updatedAt = const Value.absent(),
@@ -9122,6 +9269,7 @@ class $$TransactionsTableTableManager
                 paymentMode: paymentMode,
                 receiptImagePath: receiptImagePath,
                 isRecurring: isRecurring,
+                excludeFromExpenses: excludeFromExpenses,
                 isSynced: isSynced,
                 createdAt: createdAt,
                 updatedAt: updatedAt,

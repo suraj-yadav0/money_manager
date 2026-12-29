@@ -20,6 +20,8 @@ class Transactions extends Table {
   TextColumn get receiptImagePath =>
       text().nullable()(); // Path to receipt/photo
   BoolColumn get isRecurring => boolean().withDefault(const Constant(false))();
+  BoolColumn get excludeFromExpenses =>
+      boolean().withDefault(const Constant(false))();
   BoolColumn get isSynced => boolean().withDefault(const Constant(false))();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get updatedAt =>
@@ -37,6 +39,8 @@ class Categories extends Table {
       text().withDefault(const Constant('expense'))(); // 'income' | 'expense'
   BoolColumn get isDefault =>
       boolean().withDefault(const Constant(true))(); // System vs user-created
+  BoolColumn get excludeFromExpenses =>
+      boolean().withDefault(const Constant(false))();
   BoolColumn get isSynced => boolean().withDefault(const Constant(false))();
   DateTimeColumn get updatedAt =>
       dateTime().nullable().withDefault(currentDateAndTime)();
@@ -198,7 +202,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.e);
 
   @override
-  int get schemaVersion => 12;
+  int get schemaVersion => 13;
 
   @override
   MigrationStrategy get migration {
@@ -326,6 +330,14 @@ class AppDatabase extends _$AppDatabase {
           await customStatement(
               'ALTER TABLE user_settings ADD COLUMN carry_forward_enabled INTEGER NOT NULL DEFAULT 1');
         }
+        if (from < 13) {
+          await customStatement(
+              'ALTER TABLE transactions ADD COLUMN exclude_from_expenses INTEGER NOT NULL DEFAULT 0');
+          await customStatement(
+              'ALTER TABLE categories ADD COLUMN exclude_from_expenses INTEGER NOT NULL DEFAULT 0');
+          await customStatement(
+              "UPDATE categories SET exclude_from_expenses = 1 WHERE lower(name) IN ('savings', 'investments', 'investment') AND lower(type) = 'expense'");
+        }
       },
     );
   }
@@ -342,12 +354,14 @@ class AppDatabase extends _$AppDatabase {
         name: 'Savings',
         icon: 'savings',
         type: const Value('expense'),
+        excludeFromExpenses: const Value(true),
       ),
       CategoriesCompanion.insert(
         name: 'Investments',
         icon:
             'show_chart', // distinct from 'trending_up' used by Investment income
         type: const Value('expense'),
+        excludeFromExpenses: const Value(true),
       ),
       CategoriesCompanion.insert(
         name: 'Family',
@@ -431,11 +445,13 @@ class AppDatabase extends _$AppDatabase {
         name: 'Savings',
         icon: 'savings',
         type: const Value('expense'),
+        excludeFromExpenses: const Value(true),
       ),
       CategoriesCompanion.insert(
         name: 'Investments',
         icon: 'show_chart',
         type: const Value('expense'),
+        excludeFromExpenses: const Value(true),
       ),
       CategoriesCompanion.insert(
         name: 'Family',
@@ -626,6 +642,52 @@ class AppDatabase extends _$AppDatabase {
         CategorizationRulesCompanion.insert(
           keyword: 'grocery',
           categoryId: categoryMap['Groceries']!,
+        ),
+      ],
+      // Investments
+      if (categoryMap['Investments'] != null) ...[
+        CategorizationRulesCompanion.insert(
+          keyword: 'sip',
+          categoryId: categoryMap['Investments']!,
+        ),
+        CategorizationRulesCompanion.insert(
+          keyword: 'mutual fund',
+          categoryId: categoryMap['Investments']!,
+        ),
+        CategorizationRulesCompanion.insert(
+          keyword: 'zerodha',
+          categoryId: categoryMap['Investments']!,
+        ),
+        CategorizationRulesCompanion.insert(
+          keyword: 'groww',
+          categoryId: categoryMap['Investments']!,
+        ),
+        CategorizationRulesCompanion.insert(
+          keyword: 'kite',
+          categoryId: categoryMap['Investments']!,
+        ),
+        CategorizationRulesCompanion.insert(
+          keyword: 'ppf',
+          categoryId: categoryMap['Investments']!,
+        ),
+        CategorizationRulesCompanion.insert(
+          keyword: 'nps',
+          categoryId: categoryMap['Investments']!,
+        ),
+        CategorizationRulesCompanion.insert(
+          keyword: 'etf',
+          categoryId: categoryMap['Investments']!,
+        ),
+      ],
+      // Savings
+      if (categoryMap['Savings'] != null) ...[
+        CategorizationRulesCompanion.insert(
+          keyword: 'recurring deposit',
+          categoryId: categoryMap['Savings']!,
+        ),
+        CategorizationRulesCompanion.insert(
+          keyword: 'emergency fund',
+          categoryId: categoryMap['Savings']!,
         ),
       ],
     ];

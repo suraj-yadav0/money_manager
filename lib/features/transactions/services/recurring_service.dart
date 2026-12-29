@@ -139,6 +139,7 @@ class RecurringTransactionService {
             note: Value(template.note),
             paymentMode: Value(template.paymentMode),
             isRecurring: const Value(false),
+            excludeFromExpenses: Value(template.excludeFromExpenses),
             isSynced: const Value(false),
           ),
         );

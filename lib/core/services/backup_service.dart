@@ -13,6 +13,7 @@ import '../providers/auth_providers.dart';
 import '../../features/dashboard/providers/dashboard_providers.dart';
 import '../../features/goals/providers/goals_provider.dart';
 import '../../features/accounts/providers/account_providers.dart';
+import '../../features/transactions/services/transaction_classifier.dart';
 
 /// Service responsible for exporting and importing complete JSON backups
 class BackupService {
@@ -93,7 +94,17 @@ class BackupService {
       for (final catJson in rawData['categories'] as List) {
         if (catJson is! Map<String, dynamic>) continue;
         try {
-          final cat = Category.fromJson(catJson);
+          final catType = (catJson['type'] as String? ?? 'expense').toLowerCase();
+          final defaultExclude = catType == 'expense' &&
+              TransactionClassifier.isLegacyCapitalCategoryName(
+                  catJson['name'] as String?);
+          final normalizedCatJson = {
+            ...catJson,
+            'excludeFromExpenses': catJson['excludeFromExpenses'] ??
+                catJson['exclude_from_expenses'] ??
+                defaultExclude,
+          };
+          final cat = Category.fromJson(normalizedCatJson);
           final existing = await (_db.select(_db.categories)
                 ..where((c) => c.name.equals(cat.name)))
               .getSingleOrNull();
@@ -179,7 +190,13 @@ class BackupService {
       for (final txJson in rawData['transactions'] as List) {
         if (txJson is! Map<String, dynamic>) continue;
         try {
-          final tx = Transaction.fromJson(txJson);
+          final normalizedTxJson = {
+            ...txJson,
+            'excludeFromExpenses': txJson['excludeFromExpenses'] ??
+                txJson['exclude_from_expenses'] ??
+                false,
+          };
+          final tx = Transaction.fromJson(normalizedTxJson);
           await _db.into(_db.transactions).insert(
                 tx.toCompanion(false),
                 mode: InsertMode.insertOrReplace,
