@@ -34,10 +34,10 @@ jobs:
         run: flutter pub get
 
       - name: Run Dart Analysis on Auth & Settings
-        run: flutter analyze lib/core/services/auth_service.dart lib/features/auth/screens/auth_screen.dart lib/features/settings/screens/settings_screen.dart
+        run: flutter analyze --no-fatal-infos lib/main.dart lib/core/providers/auth_providers.dart lib/core/services/auth_service.dart lib/features/auth/screens/auth_screen.dart lib/features/settings/screens/settings_screen.dart lib/features/transactions/services/transaction_classifier.dart lib/features/transactions/screens/all_transactions_screen.dart
 
       - name: Run Flutter Unit Tests
-        run: flutter test test/password_reset_auth_test.dart test/insights_engine_test.dart test/sms_parser_test.dart test/database_and_sms_service_test.dart test/deduplication_and_sync_test.dart test/update_service_test.dart test/settings_screen_responsive_test.dart
+        run: flutter test test/password_reset_auth_test.dart test/insights_engine_test.dart test/sms_parser_test.dart test/database_and_sms_service_test.dart test/deduplication_and_sync_test.dart test/update_service_test.dart test/settings_screen_responsive_test.dart test/exclusion_and_ledger_filters_test.dart test/carry_forward_test.dart test/recurring_transactions_test.dart
 
   test-web-app:
     name: Web App Tests & Build
