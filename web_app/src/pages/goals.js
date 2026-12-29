@@ -677,7 +677,9 @@ export const GoalsPage = {
         timestamp: now,
         note: `Goal Deposit: ${goal.name}${note ? ' - ' + note : ''}`,
         paymentMode: 'Bank Transfer',
-        payment_mode: 'Bank Transfer'
+        payment_mode: 'Bank Transfer',
+        exclude_from_expenses: true,
+        excludeFromExpenses: true
       });
 
       closeModal();

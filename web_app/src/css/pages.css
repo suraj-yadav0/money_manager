@@ -2271,6 +2271,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   padding: 10px 16px;
   background: var(--bg-surface-elevated);
   border: 1px solid var(--primary);
@@ -2278,3 +2280,227 @@
   margin-bottom: 12px;
 }
 
+.ledger-month-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.ledger-month-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  padding: 4px 6px;
+}
+
+.ledger-month-picker-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.ledger-month-native-input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+}
+
+.ledger-month-quick-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.ledger-month-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border);
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ledger-month-pill:hover {
+  border-color: var(--primary);
+  color: var(--text-primary);
+}
+
+.ledger-month-pill.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.ledger-month-pill-count {
+  font-size: 10.5px;
+  opacity: 0.78;
+}
+
+.ledger-summary-grid-5 {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+.ledger-mom-delta {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.ledger-mom-delta.good {
+  background: rgba(16, 185, 129, 0.14);
+  color: #10b981;
+}
+
+.ledger-mom-delta.warn {
+  background: rgba(239, 68, 68, 0.14);
+  color: #ef4444;
+}
+
+.ledger-controls-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.ledger-select-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ledger-filter-select {
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--glass-border);
+  color: var(--text-primary);
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ledger-type-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 4px;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.ledger-exclude-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border);
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ledger-exclude-toggle.active {
+  background: rgba(56, 189, 248, 0.15);
+  border-color: #38bdf8;
+  color: #38bdf8;
+}
+
+.ledger-date-group {
+  margin-bottom: 14px;
+}
+
+.ledger-date-group:last-child {
+  margin-bottom: 0;
+}
+
+.ledger-date-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--glass-border);
+  margin-bottom: 4px;
+}
+
+.ledger-daily-subtotal {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.tx-amount.capital {
+  color: #38bdf8;
+}
+
+.tx-amount.transfer {
+  color: #94a3b8;
+}
+
+.tx-icon-box.ledger-row-capital {
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+}
+
+.tx-icon-box.ledger-row-transfer {
+  background: rgba(148, 163, 184, 0.14);
+  color: #94a3b8;
+}
+
+.tx-tag.ledger-flow-badge.capital {
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+}
+
+.tx-tag.ledger-flow-badge.transfer {
+  background: rgba(148, 163, 184, 0.16);
+  color: #94a3b8;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+}
+
+@media (max-width: 640px) {
+  .ledger-month-nav {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .ledger-select-group {
+    width: 100%;
+  }
+
+  .ledger-filter-select {
+    flex: 1 1 130px;
+  }
+}

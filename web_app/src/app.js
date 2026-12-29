@@ -55,7 +55,7 @@ async function initApp() {
       { id: 5, name: 'Shopping', icon: 'shopping_bag', type: 'expense', color: '#ec4899', monthly_budget: 15000, is_demo: true },
       { id: 6, name: 'Bills & Utilities', icon: 'receipt', type: 'expense', color: '#ef4444', monthly_budget: 18000, is_demo: true },
       { id: 7, name: 'Entertainment', icon: 'movie', type: 'expense', color: '#8b5cf6', monthly_budget: 8000, is_demo: true },
-      { id: 8, name: 'Investments', icon: 'trending_up', type: 'expense', color: '#06b6d4', monthly_budget: 30000, is_demo: true }
+      { id: 8, name: 'Investments', icon: 'trending_up', type: 'expense', color: '#06b6d4', exclude_from_expenses: true, is_demo: true }
     ];
 
     StateManager.state.transactions = [

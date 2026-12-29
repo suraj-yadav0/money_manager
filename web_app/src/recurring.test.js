@@ -261,8 +261,13 @@ describe('Web Recurring Liabilities Auto-Addition Engine', () => {
     // Process on Nov 1
     await DbService.processRecurringTransactions(new Date(2026, 10, 1));
 
+    const prevMonth = AllTransactionsPage.selectedMonth;
+    const prevType = AllTransactionsPage.activeTypeFilter;
+    AllTransactionsPage.selectedMonth = null;
     AllTransactionsPage.activeTypeFilter = 'recurring';
     const filtered = AllTransactionsPage.getFilteredTransactions(StateManager.state);
+    AllTransactionsPage.selectedMonth = prevMonth;
+    AllTransactionsPage.activeTypeFilter = prevType;
 
     // Both template and auto-generated November instance match the recurring filter
     assert.ok(filtered.length >= 2);
@@ -308,13 +313,21 @@ describe('Web Recurring Liabilities Auto-Addition Engine', () => {
   });
 
   it('dashboard recurring liabilities list shows all commitments with live status', async () => {
+    const now = new Date();
+    const prevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const fiberDay = 1;
+    const futureDay = 28;
+    const prevFiberDate = new Date(prevMonth.getFullYear(), prevMonth.getMonth(), fiberDay, 10, 0, 0);
+    const prevCloudDate = new Date(prevMonth.getFullYear(), prevMonth.getMonth(), futureDay, 10, 0, 0);
+    const currFiberDate = new Date(now.getFullYear(), now.getMonth(), fiberDay, 10, 0, 0);
+
     StateManager.state.transactions = [
       {
         id: 'tx-fiber',
         amount: 2500,
         type: 'expense',
         categoryId: 1,
-        timestamp: '2026-10-04T10:00:00.000Z',
+        timestamp: prevFiberDate.toISOString(),
         note: 'Fiber Internet',
         is_recurring: true,
         isRecurring: true
@@ -324,18 +337,18 @@ describe('Web Recurring Liabilities Auto-Addition Engine', () => {
         amount: 1200,
         type: 'expense',
         categoryId: 2,
-        timestamp: '2026-10-18T10:00:00.000Z',
+        timestamp: prevCloudDate.toISOString(),
         note: 'Cloud Hosting',
         is_recurring: true,
         isRecurring: true
       },
-      // Fiber has already been paid for November
+      // Fiber has already been paid for the current month
       {
-        id: 'tx-fiber-nov',
+        id: 'tx-fiber-curr',
         amount: 2500,
         type: 'expense',
         categoryId: 1,
-        timestamp: '2026-11-04T10:00:00.000Z',
+        timestamp: currFiberDate.toISOString(),
         note: 'Fiber Internet',
         is_recurring: false,
         isRecurring: false
@@ -349,6 +362,6 @@ describe('Web Recurring Liabilities Auto-Addition Engine', () => {
     assert.equal(fiberCommitment.status, 'processed');
 
     const cloudCommitment = commitments.find(c => c.name === 'Cloud Hosting');
-    assert.equal(cloudCommitment.status, 'upcoming');
+    assert.equal(cloudCommitment.status, now.getDate() >= futureDay ? 'due' : 'upcoming');
   });
 });

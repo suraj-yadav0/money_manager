@@ -4,7 +4,7 @@ import { StateManager } from '../state.js';
 import { DbService } from '../db.js';
 import { DateRangeHelper } from '../utils/date-range.js';
 import { Formatters } from '../utils/formatters.js';
-import { IconHelper, findCategory } from '../utils/icons.js';
+import { IconHelper, findCategory, isConsumptionExpense, isCapitalCategory } from '../utils/icons.js';
 import { getTheme, isLightTheme, getThemePalette, hexToRgba } from '../utils/theme.js';
 
 Chart.register(...registerables);
@@ -337,7 +337,7 @@ export const BudgetPage = {
 
     const expenses = (state.transactions || []).filter(t => {
       const ts = new Date(t.timestamp);
-      return t.type === 'expense' && !t.goal_id && !t.goalId && ts >= start && ts <= end;
+      return isConsumptionExpense(state.categories, t) && ts >= start && ts <= end;
     });
 
     const categorySpending = {};
@@ -357,7 +357,7 @@ export const BudgetPage = {
     if (carryForwardEnabled) {
       const pastExpenses = (state.transactions || []).filter(t => {
         const ts = new Date(t.timestamp);
-        return t.type === 'expense' && !t.goal_id && !t.goalId && ts < start;
+        return isConsumptionExpense(state.categories, t) && ts < start;
       });
 
       for (const tx of pastExpenses) {
@@ -390,10 +390,12 @@ export const BudgetPage = {
     let totalBudget = 0;
     let totalSpent = 0;
 
-    // Deduplicate categories by name + type
+    // Deduplicate consumption expense categories by name + type
     const uniqueCategories = [];
     const seen = new Set();
     for (const c of (state.categories || [])) {
+      if ((c.type || 'expense').toLowerCase() !== 'expense') continue;
+      if (isCapitalCategory(c)) continue;
       const key = `${(c.name || '').trim().toLowerCase()}_${(c.type || 'expense').toLowerCase()}`;
       if (!seen.has(key)) {
         seen.add(key);
@@ -493,13 +495,13 @@ export const BudgetPage = {
 
     const pastExpenses = (state.transactions || []).filter(t => {
       const ts = new Date(t.timestamp);
-      return t.type === 'expense' && !t.goal_id && !t.goalId && ts >= threeMonthsAgo && ts < targetMonthStart;
+      return isConsumptionExpense(state.categories, t) && ts >= threeMonthsAgo && ts < targetMonthStart;
     });
 
     const categorySpending = {};
     for (const tx of pastExpenses) {
       const cat = findCategory(state.categories, tx.categoryId || tx.category_id);
-      if (cat) {
+      if (cat && !isCapitalCategory(cat)) {
         categorySpending[cat.name] = (categorySpending[cat.name] || 0) + tx.amount;
       }
     }
@@ -835,7 +837,7 @@ export const BudgetPage = {
 
     const categoryTransactions = (state.transactions || [])
       .filter(t => {
-        if (t.type !== 'expense') return false;
+        if (!isConsumptionExpense(state.categories, t)) return false;
         const ts = new Date(t.timestamp);
         if (ts < startOfMonth || ts > endOfMonth) return false;
         const c = findCategory(state.categories, t.categoryId || t.category_id);
@@ -1068,7 +1070,9 @@ export const BudgetPage = {
   },
 
   showAdjustBudgetsModal(state) {
-    const rawExpenseCats = state.categories.filter(c => c.type === 'expense');
+    const rawExpenseCats = state.categories.filter(
+      c => c.type === 'expense' && !isCapitalCategory(c)
+    );
     const expenseCats = [];
     const seen = new Set();
     for (const c of rawExpenseCats) {

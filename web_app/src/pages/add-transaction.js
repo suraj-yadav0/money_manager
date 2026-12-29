@@ -2,7 +2,7 @@
 import { StateManager } from '../state.js';
 import { DbService } from '../db.js';
 import { CategorizationEngine } from '../utils/categorization-engine.js';
-import { IconHelper } from '../utils/icons.js';
+import { IconHelper, findCategory, isCapitalCategory, isExcludedFromExpenses } from '../utils/icons.js';
 
 export const AddTransactionModal = {
   activeTx: null,
@@ -10,20 +10,26 @@ export const AddTransactionModal = {
   selectedCategoryId: null,
   paymentMode: 'Cash',
   autoSuggested: false,
+  excludeFromExpenses: false,
+  hasManualExclusionOverride: false,
 
   show(tx = null) {
     this.activeTx = tx;
     this.autoSuggested = false;
 
     if (tx) {
-      this.selectedType = tx.type;
+      this.selectedType = tx.type === 'income' ? 'income' : 'expense';
       this.selectedCategoryId = tx.categoryId || tx.category_id;
       this.paymentMode = tx.paymentMode || tx.payment_mode || 'Cash';
+      this.excludeFromExpenses = isExcludedFromExpenses(StateManager.state.categories, tx);
+      this.hasManualExclusionOverride = true;
     } else {
       this.selectedType = 'expense';
       this.paymentMode = 'Cash';
       const defaultExpense = StateManager.state.categories.find(c => c.type === 'expense');
       this.selectedCategoryId = defaultExpense ? (defaultExpense.id || defaultExpense.sync_id) : null;
+      this.excludeFromExpenses = isCapitalCategory(defaultExpense);
+      this.hasManualExclusionOverride = false;
     }
 
     this.render();
@@ -173,18 +179,32 @@ export const AddTransactionModal = {
             </div>
           ` : ''}
 
-          <!-- Additional Options (Goal link & Recurring) -->
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-top: 10px; padding: 10px 14px; background: var(--bg-surface-subtle); border-radius: var(--radius-md); border: 1px solid var(--glass-border);">
-            <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); cursor: pointer;">
-              <input type="checkbox" id="tx-recurring-check" ${this.activeTx?.isRecurring || this.activeTx?.is_recurring ? 'checked' : ''}>
-              <span>Recurring Monthly Transaction</span>
-            </label>
+          <!-- Additional Options (Goal link, Recurring, Exclude from Expenses) -->
+          <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 10px; padding: 12px 14px; background: var(--bg-surface-subtle); border-radius: var(--radius-md); border: 1px solid var(--glass-border);">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+              <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); cursor: pointer;">
+                <input type="checkbox" id="tx-recurring-check" ${this.activeTx?.isRecurring || this.activeTx?.is_recurring ? 'checked' : ''}>
+                <span>Recurring Monthly Transaction</span>
+              </label>
 
-            ${goals.length > 0 ? `
-              <select class="form-control" id="tx-goal-link-select" style="width: auto; padding: 6px 32px 6px 10px; font-size: 12px;">
-                <option value="">No Goal Linked</option>
-                ${goals.map(g => `<option value="${g.id || g.sync_id}" ${String(this.activeTx?.goalId || this.activeTx?.goal_id) === String(g.id || g.sync_id) ? 'selected' : ''}>${g.name}</option>`).join('')}
-              </select>
+              ${goals.length > 0 && this.selectedType === 'expense' ? `
+                <select class="form-control" id="tx-goal-link-select" style="width: auto; padding: 6px 32px 6px 10px; font-size: 12px;">
+                  <option value="">No Goal Linked</option>
+                  ${goals.map(g => `<option value="${g.id || g.sync_id}" ${String(this.activeTx?.goalId || this.activeTx?.goal_id) === String(g.id || g.sync_id) ? 'selected' : ''}>${g.name}</option>`).join('')}
+                </select>
+              ` : ''}
+            </div>
+
+            ${this.selectedType === 'expense' ? `
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid var(--glass-border); flex-wrap: wrap;">
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); cursor: pointer;">
+                  <input type="checkbox" id="tx-exclude-expense-check" ${this.excludeFromExpenses ? 'checked' : ''}>
+                  <span>Exclude from Expense List</span>
+                </label>
+                <span id="tx-exclude-hint" style="font-size: 11px; color: var(--text-muted);">
+                  ${this.excludeFromExpenses ? 'Tracked as saving / investment / non-expense' : 'Counts as lifestyle spend'}
+                </span>
+              </div>
             ` : ''}
           </div>
 
@@ -223,11 +243,28 @@ export const AddTransactionModal = {
       if (e.target === overlay) this.close();
     });
 
+    const syncAutoExclusion = (catId) => {
+      if (this.hasManualExclusionOverride || this.selectedType !== 'expense') return;
+      const cat = findCategory(StateManager.state.categories, catId);
+      const goalVal = document.getElementById('tx-goal-link-select')?.value || '';
+      this.excludeFromExpenses = Boolean(goalVal) || isCapitalCategory(cat);
+      const chk = document.getElementById('tx-exclude-expense-check');
+      const hint = document.getElementById('tx-exclude-hint');
+      if (chk) chk.checked = this.excludeFromExpenses;
+      if (hint) {
+        hint.textContent = this.excludeFromExpenses
+          ? 'Tracked as saving / investment / non-expense'
+          : 'Counts as lifestyle spend';
+      }
+    };
+
     // Type Toggle
     document.getElementById('tx-type-expense')?.addEventListener('click', () => {
       this.selectedType = 'expense';
       const defaultExpense = StateManager.state.categories.find(c => c.type === 'expense');
       this.selectedCategoryId = defaultExpense ? (defaultExpense.id || defaultExpense.sync_id) : null;
+      this.hasManualExclusionOverride = false;
+      this.excludeFromExpenses = isCapitalCategory(defaultExpense);
       this.render();
       this.bindEvents();
     });
@@ -236,6 +273,8 @@ export const AddTransactionModal = {
       this.selectedType = 'income';
       const defaultIncome = StateManager.state.categories.find(c => c.type === 'income');
       this.selectedCategoryId = defaultIncome ? (defaultIncome.id || defaultIncome.sync_id) : null;
+      this.excludeFromExpenses = false;
+      this.hasManualExclusionOverride = false;
       this.render();
       this.bindEvents();
     });
@@ -260,6 +299,7 @@ export const AddTransactionModal = {
             badge.style.display = 'block';
           }
           this.highlightSelectedCategory(this.selectedCategoryId);
+          syncAutoExclusion(this.selectedCategoryId);
         } else if (badge) {
           badge.style.display = 'none';
         }
@@ -308,7 +348,25 @@ export const AddTransactionModal = {
         this.selectedCategoryId = catId;
         this.autoSuggested = false;
         this.highlightSelectedCategory(catId);
+        syncAutoExclusion(catId);
       });
+    });
+
+    // Goal link change
+    document.getElementById('tx-goal-link-select')?.addEventListener('change', () => {
+      syncAutoExclusion(this.selectedCategoryId);
+    });
+
+    // Manual exclusion toggle
+    document.getElementById('tx-exclude-expense-check')?.addEventListener('change', (e) => {
+      this.excludeFromExpenses = Boolean(e.target.checked);
+      this.hasManualExclusionOverride = true;
+      const hint = document.getElementById('tx-exclude-hint');
+      if (hint) {
+        hint.textContent = this.excludeFromExpenses
+          ? 'Tracked as saving / investment / non-expense'
+          : 'Counts as lifestyle spend';
+      }
     });
 
     // Payment Mode Pill Clicks
@@ -356,6 +414,7 @@ export const AddTransactionModal = {
         const date = document.getElementById('tx-date-input')?.value || new Date().toISOString();
         const paymentMode = this.paymentMode || 'Cash';
         const isRecurring = document.getElementById('tx-recurring-check')?.checked || false;
+        const excludeChecked = document.getElementById('tx-exclude-expense-check')?.checked || false;
         const goalId = document.getElementById('tx-goal-link-select')?.value || null;
         const accountId = document.getElementById('tx-account-select')?.value || null;
 
@@ -371,6 +430,9 @@ export const AddTransactionModal = {
         const cleanCatId = /^\d+$/.test(String(this.selectedCategoryId)) ? parseInt(this.selectedCategoryId, 10) : (this.selectedCategoryId || 1);
         const cleanGoalId = goalId ? (/^\d+$/.test(String(goalId)) ? parseInt(goalId, 10) : goalId) : null;
         const cleanAccountId = accountId ? (/^\d+$/.test(String(accountId)) ? parseInt(accountId, 10) : accountId) : null;
+        const excludeFromExpenses = this.selectedType === 'expense'
+          ? Boolean(excludeChecked || cleanGoalId)
+          : false;
 
         const selectedAcc = (StateManager.state.bankAccounts || []).find(a => String(a.sync_id || a.id) === String(cleanAccountId));
         const isCC = selectedAcc && (
@@ -404,6 +466,8 @@ export const AddTransactionModal = {
           payment_mode: paymentMode,
           isRecurring,
           is_recurring: isRecurring,
+          excludeFromExpenses,
+          exclude_from_expenses: excludeFromExpenses,
           goalId: cleanGoalId,
           goal_id: cleanGoalId,
           accountId: cleanAccountId,

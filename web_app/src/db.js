@@ -12,7 +12,7 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase-config.js';
 import { StateManager } from './state.js';
-import { DEFAULT_CATEGORIES, findCategory, isInvestmentCategory } from './utils/icons.js';
+import { DEFAULT_CATEGORIES, findCategory, isInvestmentCategory, isLegacyCapitalCategoryName } from './utils/icons.js';
 
 // Helper to generate UUIDs locally (for new documents/IDs)
 function generateUUID() {
@@ -142,17 +142,25 @@ function normalizeCategory(raw, docId) {
     }
   }
 
+  const type = raw.type || 'expense';
+  const defaultExclude = type === 'expense' && isLegacyCapitalCategoryName(raw.name);
+  const excludeFromExpenses = raw.exclude_from_expenses !== undefined
+    ? Boolean(raw.exclude_from_expenses)
+    : (raw.excludeFromExpenses !== undefined ? Boolean(raw.excludeFromExpenses) : defaultExclude);
+
   return {
     ...raw,
     id: id !== undefined ? id : syncId,
     sync_id: syncId,
     name: raw.name || 'Category',
     icon: raw.icon || 'category',
-    type: raw.type || 'expense',
+    type,
     monthly_budget: Number(raw.monthly_budget || raw.monthlyBudget || 0),
     monthlyBudget: Number(raw.monthly_budget || raw.monthlyBudget || 0),
     is_default: raw.is_default !== undefined ? raw.is_default : Boolean(raw.isDefault),
     isDefault: raw.is_default !== undefined ? raw.is_default : Boolean(raw.isDefault),
+    exclude_from_expenses: excludeFromExpenses,
+    excludeFromExpenses,
     updated_at: parseTimestamp(raw.updated_at || raw.updatedAt)
   };
 }
@@ -215,6 +223,9 @@ function normalizeTransaction(raw, docId) {
   const isRecurring = raw.is_recurring !== undefined ? Boolean(raw.is_recurring) : Boolean(raw.isRecurring);
   const isRecurringInstance = raw.is_recurring_instance !== undefined ? Boolean(raw.is_recurring_instance) : Boolean(raw.isRecurringInstance);
   const recurringParentId = raw.recurring_parent_id || raw.recurringParentId || null;
+  const excludeFromExpenses = raw.exclude_from_expenses !== undefined
+    ? Boolean(raw.exclude_from_expenses)
+    : Boolean(raw.excludeFromExpenses);
 
   return {
     ...raw,
@@ -239,6 +250,8 @@ function normalizeTransaction(raw, docId) {
     isRecurringInstance: isRecurringInstance,
     recurring_parent_id: recurringParentId,
     recurringParentId: recurringParentId,
+    exclude_from_expenses: excludeFromExpenses,
+    excludeFromExpenses,
     is_synced: true,
     created_at: parseTimestamp(raw.created_at || raw.createdAt),
     updated_at: parseTimestamp(raw.updated_at || raw.updatedAt)
@@ -616,6 +629,7 @@ export const DbService = {
         icon: cat.icon,
         type: cat.type,
         is_default: true,
+        exclude_from_expenses: Boolean(cat.exclude_from_expenses),
         monthly_budget: 0,
         updated_at: new Date().toISOString()
       };
@@ -669,7 +683,17 @@ export const DbService = {
       { kw: 'blinkit', cat: 'Groceries' },
       { kw: 'zepto', cat: 'Groceries' },
       { kw: 'instamart', cat: 'Groceries' },
-      { kw: 'grocery', cat: 'Groceries' }
+      { kw: 'grocery', cat: 'Groceries' },
+      { kw: 'sip', cat: 'Investments' },
+      { kw: 'mutual fund', cat: 'Investments' },
+      { kw: 'zerodha', cat: 'Investments' },
+      { kw: 'groww', cat: 'Investments' },
+      { kw: 'kite', cat: 'Investments' },
+      { kw: 'ppf', cat: 'Investments' },
+      { kw: 'nps', cat: 'Investments' },
+      { kw: 'etf', cat: 'Investments' },
+      { kw: 'recurring deposit', cat: 'Savings' },
+      { kw: 'emergency fund', cat: 'Savings' }
     ];
 
     const rulePromises = [];
@@ -742,6 +766,11 @@ export const DbService = {
     addLocalRule('spotify', 'Entertainment');
     addLocalRule('electricity', 'Bills & Utilities');
     addLocalRule('rent', 'Bills & Utilities');
+    addLocalRule('sip', 'Investments');
+    addLocalRule('mutual fund', 'Investments');
+    addLocalRule('zerodha', 'Investments');
+    addLocalRule('groww', 'Investments');
+    addLocalRule('emergency fund', 'Savings');
 
     StateManager.saveGuestState();
     StateManager.notify();
@@ -802,6 +831,9 @@ export const DbService = {
       const isRecurring = tx.isRecurring !== undefined ? Boolean(tx.isRecurring) : Boolean(tx.is_recurring);
       const isRecurringInstance = tx.is_recurring_instance !== undefined ? Boolean(tx.is_recurring_instance) : Boolean(tx.isRecurringInstance);
       const recurringParentId = tx.recurring_parent_id || tx.recurringParentId || null;
+      const excludeFromExpenses = tx.exclude_from_expenses !== undefined
+        ? Boolean(tx.exclude_from_expenses)
+        : Boolean(tx.excludeFromExpenses);
 
       const newTx = {
         sync_id: syncId,
@@ -821,6 +853,8 @@ export const DbService = {
         isRecurringInstance: isRecurringInstance,
         recurring_parent_id: recurringParentId,
         recurringParentId: recurringParentId,
+        exclude_from_expenses: excludeFromExpenses,
+        excludeFromExpenses,
         timestamp: tx.timestamp || new Date().toISOString(),
         note: tx.note || '',
         is_synced: !isGuest,
@@ -1007,7 +1041,9 @@ export const DbService = {
             isRecurring: false,
             is_recurring_instance: true,
             isRecurringInstance: true,
-            recurring_parent_id: template.sync_id || template.id
+            recurring_parent_id: template.sync_id || template.id,
+            exclude_from_expenses: Boolean(template.exclude_from_expenses || template.excludeFromExpenses),
+            excludeFromExpenses: Boolean(template.exclude_from_expenses || template.excludeFromExpenses)
           });
         }
       }

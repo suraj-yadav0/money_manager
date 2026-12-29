@@ -3,7 +3,17 @@ import { Chart, registerables } from 'chart.js';
 import { StateManager } from '../state.js';
 import { DateRangeHelper } from '../utils/date-range.js';
 import { Formatters } from '../utils/formatters.js';
-import { IconHelper, findCategory, isInvestmentCategory, isCapitalAllocation } from '../utils/icons.js';
+import {
+  IconHelper,
+  findCategory,
+  isInvestmentCategory,
+  isCapitalAllocation,
+  isExcludedFromExpenses,
+  isConsumptionExpense,
+  isTransferTransaction,
+  getTransactionFlowKind,
+  getNonExpenseBadgeLabel,
+} from '../utils/icons.js';
 import { Router } from '../router.js';
 import { NetWorthPage } from './net-worth.js';
 import { reconcileGoalSavedAmounts, reconcileInvestmentAssets } from '../db.js';
@@ -126,25 +136,25 @@ export const DashboardPage = {
               </div>
             </div>
 
-            <!-- 3. Capital Outflow -->
+            <!-- 3. Consumption Spend -->
             <div class="kpi-card">
               <div class="kpi-top">
                 <div class="kpi-label-group">
                   <span class="kpi-label">Total Outflow</span>
-                  <span class="kpi-sublabel">Capital Deployed</span>
+                  <span class="kpi-sublabel">Consumption Spend</span>
                 </div>
                 <div class="kpi-icon-box">
                   <span class="material-icons" style="font-size: 20px;">arrow_upward</span>
                 </div>
               </div>
               <div class="kpi-value">
-                ${Formatters.currency(stats.totalExpenses)}
+                ${Formatters.currency(stats.consumptionExpenses)}
               </div>
               <div class="kpi-footer">
                 <span class="kpi-badge neutral">
                   Lifestyle: ${Formatters.currency(Math.round(stats.dailyBurnRate))}/day
                 </span>
-                ${stats.capitalAllocations > 0 ? `<span class="kpi-subtext">${Formatters.compactCurrency(stats.capitalAllocations)} invested</span>` : ''}
+                ${stats.capitalAllocations > 0 ? `<span class="kpi-subtext">${Formatters.compactCurrency(stats.capitalAllocations)} saved/inv.</span>` : ''}
               </div>
             </div>
 
@@ -538,19 +548,26 @@ export const DashboardPage = {
   renderTransactionRow(tx, categories) {
     const cat = findCategory(categories, tx.categoryId || tx.category_id);
     const icon = IconHelper.getMaterialIcon(cat ? cat.icon : 'category');
-    const isIncome = tx.type === 'income';
+    const flowKind = getTransactionFlowKind(categories, tx);
+    const isIncome = flowKind === 'income';
+    const isTransfer = flowKind === 'transfer';
+    const isCapital = flowKind === 'capital';
+    const badgeLabel = getNonExpenseBadgeLabel(categories, tx);
     const formattedAmount = (isIncome ? '+' : '-') + Formatters.currency(tx.amount);
+    const amountClass = isIncome ? 'income' : isTransfer ? 'transfer' : isCapital ? 'capital' : 'expense';
+    const rowModClass = isTransfer ? 'ledger-row-transfer' : isCapital ? 'ledger-row-capital' : '';
 
     return `
-      <div class="tx-row" data-sync-id="${tx.sync_id || ''}" data-id="${tx.id || ''}">
+      <div class="tx-row ${rowModClass}" data-sync-id="${tx.sync_id || ''}" data-id="${tx.id || ''}">
         <div class="tx-left">
-          <div class="tx-icon-box">
+          <div class="tx-icon-box ${rowModClass}">
             <span class="material-icons">${icon}</span>
           </div>
           <div class="tx-info">
             <div class="tx-title">${tx.note || (cat ? cat.name : 'Transaction')}</div>
             <div class="tx-meta">
               <span class="tx-tag">${cat ? cat.name : 'Other'}</span>
+              ${badgeLabel ? `<span class="tx-tag ledger-flow-badge ${flowKind}">${badgeLabel}</span>` : ''}
               <span>•</span>
               <span>${tx.paymentMode || tx.payment_mode || 'Cash'}</span>
             </div>
@@ -558,7 +575,7 @@ export const DashboardPage = {
         </div>
         <div class="tx-right">
           <div>
-            <div class="tx-amount ${isIncome ? 'income' : 'expense'}">${formattedAmount}</div>
+            <div class="tx-amount ${amountClass}">${formattedAmount}</div>
             <div class="tx-date">${Formatters.relativeDate(tx.timestamp)}</div>
           </div>
           <span class="material-icons" style="color: var(--text-muted); font-size: 18px;">chevron_right</span>
@@ -661,14 +678,14 @@ export const DashboardPage = {
     const activeTheme = document.documentElement.getAttribute('data-theme') || state.theme || 'dark';
     const stats = this.calculateStats(state);
     const isIncome = this.categoryDonutType === 'income';
-    const activeTotal = isIncome ? stats.totalIncome : stats.totalExpenses;
+    const activeTotal = isIncome ? stats.totalIncome : stats.consumptionExpenses;
     const topCategories = this.getTopCategories(state, activeTotal, activeTheme, this.categoryDonutType);
     const centerTitle = isIncome ? 'Total Inflow' : 'Total Spend';
 
     if (activeTotal <= 0 || topCategories.length === 0) {
       return `
         <div style="text-align: center; padding: 36px 0; color: var(--text-muted); font-size: 13px;">
-          ${isIncome ? 'No income records in this period.' : 'No expense records in this period.'}
+          ${isIncome ? 'No income records in this period.' : 'No consumption expense records in this period.'}
         </div>
       `;
     }
@@ -712,7 +729,9 @@ export const DashboardPage = {
     const range = DateRangeHelper.getDateRange(state.dateFilter);
     const txList = (state.transactions || []).filter(t => {
       const ts = new Date(t.timestamp);
-      return t.type === flowType && ts >= range.start && ts <= range.end;
+      if (ts < range.start || ts > range.end) return false;
+      if (flowType === 'income') return t.type === 'income';
+      return isConsumptionExpense(state.categories, t);
     });
 
     for (const tx of txList) {
@@ -758,7 +777,7 @@ export const DashboardPage = {
 
   calculateStats(state) {
     const range = DateRangeHelper.getDateRange(state.dateFilter);
-    const txList = state.transactions.filter(t => {
+    const txList = (state.transactions || []).filter(t => {
       const ts = new Date(t.timestamp);
       return ts >= range.start && ts <= range.end;
     });
@@ -771,7 +790,7 @@ export const DashboardPage = {
     for (const tx of txList) {
       if (tx.type === 'income') {
         totalIncome += Number(tx.amount || 0);
-      } else {
+      } else if (!isTransferTransaction(tx)) {
         const amt = Number(tx.amount || 0);
         totalExpenses += amt;
         if (isCapitalAllocation(state.categories, tx)) {
@@ -792,7 +811,7 @@ export const DashboardPage = {
         if (ts < range.start) {
           if (tx.type === 'income') {
             carriedForward += Number(tx.amount || 0);
-          } else {
+          } else if (!isTransferTransaction(tx)) {
             carriedForward -= Number(tx.amount || 0);
           }
         }
@@ -801,9 +820,10 @@ export const DashboardPage = {
 
     const periodNet = totalIncome - totalExpenses;
     const balance = periodNet + carriedForward;
-    const savingsRate = totalIncome > 0 ? Math.max(0, Math.round(((totalIncome - totalExpenses) / totalIncome) * 100)) : 0;
-
-    const totalVolume = totalIncome + totalExpenses;
+    const savingsRate = totalIncome > 0
+      ? Math.max(0, Math.min(100, Math.round(((totalIncome - consumptionExpenses) / totalIncome) * 100)))
+      : 0;
+    const totalVolume = totalIncome + consumptionExpenses;
     const inflowRatio = totalVolume > 0 ? Math.round((totalIncome / totalVolume) * 100) : 50;
 
     const daysElapsed = Math.max(1, Formatters.daysElapsedInMonth());
@@ -1072,9 +1092,13 @@ export const DashboardPage = {
           dateObj: new Date(tx.timestamp)
         };
       }
-      if (tx.type === 'income') daysMap[dStr].income += Number(tx.amount || 0);
-      else daysMap[dStr].expense += Number(tx.amount || 0);
-      daysMap[dStr].transactions.push(tx);
+      if (tx.type === 'income') {
+        daysMap[dStr].income += Number(tx.amount || 0);
+        daysMap[dStr].transactions.push(tx);
+      } else if (isConsumptionExpense(state.categories, tx)) {
+        daysMap[dStr].expense += Number(tx.amount || 0);
+        daysMap[dStr].transactions.push(tx);
+      }
     });
 
     const dayEntries = Object.entries(daysMap);
@@ -1390,7 +1414,7 @@ export const DashboardPage = {
     const activeTheme = document.documentElement.getAttribute('data-theme') || state.theme || 'dark';
     const stats = this.calculateStats(state);
     const isIncome = this.categoryDonutType === 'income';
-    const activeTotal = isIncome ? stats.totalIncome : stats.totalExpenses;
+    const activeTotal = isIncome ? stats.totalIncome : stats.consumptionExpenses;
     const topCats = this.getTopCategories(state, activeTotal, activeTheme, this.categoryDonutType);
     const defaultCenterLabel = isIncome ? 'Total Inflow' : 'Total Spend';
 
@@ -1457,7 +1481,7 @@ export const DashboardPage = {
     const isLight = isLightTheme(activeTheme);
     const stats = this.calculateStats(state);
     const isIncome = this.categoryDonutType === 'income';
-    const activeTotal = isIncome ? stats.totalIncome : stats.totalExpenses;
+    const activeTotal = isIncome ? stats.totalIncome : stats.consumptionExpenses;
     const topCats = this.getTopCategories(state, activeTotal, activeTheme, this.categoryDonutType);
     const defaultCenterLabel = isIncome ? 'Total Inflow' : 'Total Spend';
 
@@ -1588,7 +1612,7 @@ export const DashboardPage = {
           return ts >= w.start && ts <= w.end;
         });
         const inc = inWeek.filter(t => t.type === 'income').reduce((sum, t) => sum + Number(t.amount || 0), 0);
-        const exp = inWeek.filter(t => t.type === 'expense').reduce((sum, t) => sum + Number(t.amount || 0), 0);
+        const exp = inWeek.filter(t => isConsumptionExpense(state.categories, t)).reduce((sum, t) => sum + Number(t.amount || 0), 0);
         incomeData.push(inc);
         expenseData.push(exp);
         netSavingsData.push(inc - exp);
@@ -1662,7 +1686,7 @@ export const DashboardPage = {
           return ts >= m.start && ts <= m.end;
         });
         const inc = inMonth.filter(t => t.type === 'income').reduce((sum, t) => sum + Number(t.amount || 0), 0);
-        const exp = inMonth.filter(t => t.type === 'expense').reduce((sum, t) => sum + Number(t.amount || 0), 0);
+        const exp = inMonth.filter(t => isConsumptionExpense(state.categories, t)).reduce((sum, t) => sum + Number(t.amount || 0), 0);
         runningNet += (inc - exp);
         cumulativeData.push(runningNet);
       });
@@ -1717,7 +1741,7 @@ export const DashboardPage = {
         return ts >= m.start && ts <= m.end;
       });
       const inc = inMonth.filter(t => t.type === 'income').reduce((sum, t) => sum + Number(t.amount || 0), 0);
-      const exp = inMonth.filter(t => t.type === 'expense').reduce((sum, t) => sum + Number(t.amount || 0), 0);
+      const exp = inMonth.filter(t => isConsumptionExpense(state.categories, t)).reduce((sum, t) => sum + Number(t.amount || 0), 0);
       incomeData.push(inc);
       expenseData.push(exp);
       netSavingsData.push(inc - exp);
@@ -1841,7 +1865,7 @@ export const DashboardPage = {
 
     const range = DateRangeHelper.getDateRange(state.dateFilter);
     const txList = (state.transactions || []).filter(t => {
-      if (t.type !== 'expense') return false;
+      if (!isConsumptionExpense(state.categories, t)) return false;
       const ts = new Date(t.timestamp);
       return ts >= range.start && ts <= range.end;
     });
@@ -1922,7 +1946,7 @@ export const DashboardPage = {
     const range = DateRangeHelper.getDateRange(state.dateFilter);
     const dayTransactions = (state.transactions || [])
       .filter(t => {
-        if (t.type !== 'expense') return false;
+        if (!isConsumptionExpense(state.categories, t)) return false;
         const ts = new Date(t.timestamp);
         if (ts < range.start || ts > range.end) return false;
         const idx = (ts.getDay() + 6) % 7;
@@ -2070,7 +2094,11 @@ export const DashboardPage = {
     const categoryTransactions = (state.transactions || [])
       .filter(t => {
         const ts = new Date(t.timestamp);
-        if (t.type !== flowType) return false;
+        if (isIncome) {
+          if (t.type !== 'income') return false;
+        } else {
+          if (!isConsumptionExpense(state.categories, t)) return false;
+        }
         if (ts < range.start || ts > range.end) return false;
         const c = findCategory(state.categories, t.categoryId || t.category_id);
         const name = c ? c.name : (isIncome ? (t.note || 'Direct Income') : 'Other');

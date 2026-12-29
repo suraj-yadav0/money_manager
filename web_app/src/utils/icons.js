@@ -67,8 +67,8 @@ export const DEFAULT_CATEGORIES = [
   { id: 8, name: 'Self Care', icon: 'spa', type: 'expense', is_default: true },
   { id: 9, name: 'Groceries', icon: 'local_grocery_store', type: 'expense', is_default: true },
   { id: 10, name: 'Gifts', icon: 'card_giftcard', type: 'expense', is_default: true },
-  { id: 11, name: 'Savings', icon: 'savings', type: 'expense', is_default: true },
-  { id: 12, name: 'Investments', icon: 'show_chart', type: 'expense', is_default: true },
+  { id: 11, name: 'Savings', icon: 'savings', type: 'expense', is_default: true, exclude_from_expenses: true, excludeFromExpenses: true },
+  { id: 12, name: 'Investments', icon: 'show_chart', type: 'expense', is_default: true, exclude_from_expenses: true, excludeFromExpenses: true },
   { id: 13, name: 'Family', icon: 'family_restroom', type: 'expense', is_default: true },
   { id: 14, name: 'Other', icon: 'more_horiz', type: 'expense', is_default: true },
   { id: 15, name: 'Salary', icon: 'work', type: 'income', is_default: true },
@@ -106,21 +106,16 @@ export function findCategory(categories, categoryId) {
   return { name: 'Other', icon: 'more_horiz', type: 'expense' };
 }
 
-export function isInvestmentCategory(categories, categoryId) {
-  const cat = findCategory(categories, categoryId);
-  if (!cat) return false;
-  const name = (cat.name || '').toLowerCase();
-  return name === 'investments' || name === 'investment' || cat.icon === 'show_chart' || cat.icon === 'trending_up';
+export function isLegacyCapitalCategoryName(name) {
+  const n = (name || '').trim().toLowerCase();
+  return n === 'investments' || n === 'investment' || n === 'savings';
 }
 
-export function isCapitalAllocation(categories, tx) {
-  if (!tx) return false;
-  if (tx.goalId || tx.goal_id) return true;
-  const catId = tx.categoryId || tx.category_id;
-  const cat = findCategory(categories, catId);
-  if (!cat) return false;
-  const name = (cat.name || '').toLowerCase();
-  const icon = (cat.icon || '').toLowerCase();
+export function isCapitalCategory(cat) {
+  if (!cat || cat.type === 'income') return false;
+  if (cat.exclude_from_expenses === true || cat.excludeFromExpenses === true) return true;
+  const name = (cat.name || '').trim().toLowerCase();
+  const icon = (cat.icon || '').trim().toLowerCase();
   return (
     name === 'investments' ||
     name === 'investment' ||
@@ -129,4 +124,56 @@ export function isCapitalAllocation(categories, tx) {
     icon === 'trending_up' ||
     icon === 'savings'
   );
+}
+
+export function isInvestmentCategory(categories, categoryId) {
+  const cat = findCategory(categories, categoryId);
+  if (!cat || cat.type === 'income') return false;
+  const name = (cat.name || '').trim().toLowerCase();
+  return name === 'investments' || name === 'investment' || cat.icon === 'show_chart' || cat.icon === 'trending_up';
+}
+
+export function isTransferTransaction(tx) {
+  return Boolean(tx && tx.type === 'transfer');
+}
+
+export function isCapitalAllocation(categories, tx) {
+  if (!tx || tx.type !== 'expense') return false;
+  if (tx.exclude_from_expenses === true || tx.excludeFromExpenses === true) return true;
+  if (tx.goalId || tx.goal_id) return true;
+  const catId = tx.categoryId || tx.category_id;
+  const cat = findCategory(categories, catId);
+  return isCapitalCategory(cat);
+}
+
+export function isExcludedFromExpenses(categories, tx) {
+  if (!tx || tx.type === 'income') return false;
+  if (tx.type === 'transfer') return true;
+  return isCapitalAllocation(categories, tx);
+}
+
+export function isConsumptionExpense(categories, tx) {
+  return Boolean(tx && tx.type === 'expense' && !isExcludedFromExpenses(categories, tx));
+}
+
+export function getTransactionFlowKind(categories, tx) {
+  if (!tx) return 'expense';
+  if (tx.type === 'income') return 'income';
+  if (tx.type === 'transfer') return 'transfer';
+  if (isCapitalAllocation(categories, tx)) return 'capital';
+  return 'expense';
+}
+
+export function getNonExpenseBadgeLabel(categories, tx) {
+  if (!tx) return null;
+  if (tx.type === 'transfer') return 'Transfer';
+  if (tx.type !== 'expense') return null;
+  const catId = tx.categoryId || tx.category_id;
+  if (isInvestmentCategory(categories, catId)) return 'Investment';
+  if (tx.goalId || tx.goal_id) return 'Goal Deposit';
+  const cat = findCategory(categories, catId);
+  const name = (cat?.name || '').trim().toLowerCase();
+  if (name === 'savings' || cat?.icon === 'savings') return 'Savings';
+  if (isCapitalAllocation(categories, tx)) return 'Excluded';
+  return null;
 }
