@@ -22,6 +22,7 @@ import '../../accounts/providers/account_providers.dart';
 import '../../budget/providers/budget_provider.dart';
 import '../../networth/providers/net_worth_providers.dart';
 import '../services/categorization_engine.dart';
+import '../services/transaction_classifier.dart';
 
 // Re-export GoalsCompanion for goal updates
 export '../../../core/database/database.dart' show GoalsCompanion;
@@ -48,6 +49,8 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
   String? _selectedPaymentMode = 'Cash'; // Default to Cash
   DateTime _selectedDate = DateTime.now();
   bool _isRecurring = false;
+  bool _excludeFromExpenses = false;
+  bool _hasManuallyToggledExclusion = false;
   bool _isLoading = false;
   bool _isSuggestingCategory = false;
   String? _receiptImagePath;
@@ -65,9 +68,15 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
         tx.amount,
       ).replaceAll(RegExp(r'[^\d.]'), '');
       _noteController.text = tx.note ?? '';
-      _type = TransactionType.values.firstWhere((e) => e.name == tx.type);
+      _type = TransactionType.values.firstWhere(
+        (e) => e.name == tx.type,
+        orElse: () => TransactionType.expense,
+      );
       _selectedCategory = cat;
       _isRecurring = tx.isRecurring;
+      _excludeFromExpenses =
+          TransactionClassifier.isExcludedFromExpenses(tx, cat);
+      _hasManuallyToggledExclusion = true;
       _selectedPaymentMode =
           widget.transactionToEdit!.transaction.paymentMode ?? 'Cash';
       _selectedDate = tx.timestamp;
@@ -118,7 +127,14 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
       final suggestion = await engine.suggestCategory(note);
 
       if (suggestion != null && mounted) {
-        setState(() => _selectedCategory = suggestion);
+        setState(() {
+          _selectedCategory = suggestion;
+          if (!_hasManuallyToggledExclusion && _type.isExpense) {
+            _excludeFromExpenses =
+                _selectedGoal != null ||
+                TransactionClassifier.isCapitalCategory(suggestion);
+          }
+        });
       }
     } finally {
       if (mounted) setState(() => _isSuggestingCategory = false);
@@ -491,6 +507,7 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
             ),
             paymentMode: Value(_selectedPaymentMode),
             isRecurring: Value(_isRecurring),
+            excludeFromExpenses: Value(_type.isExpense ? _excludeFromExpenses : false),
             receiptImagePath: Value(_receiptImagePath),
             isSynced: const Value(false),
           ),
@@ -511,6 +528,9 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                 ),
                 paymentMode: Value(_selectedPaymentMode),
                 isRecurring: Value(_isRecurring),
+                excludeFromExpenses: Value(
+                  _type.isExpense ? _excludeFromExpenses : false,
+                ),
                 receiptImagePath: Value(_receiptImagePath),
               ),
             );
@@ -880,7 +900,17 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                       label: Text(category.name),
                       avatar: Icon(_getCategoryIcon(category.icon), size: 18),
                       onSelected: (_) {
-                        setState(() => _selectedCategory = category);
+                        setState(() {
+                          _selectedCategory = category;
+                          if (_type.isExpense &&
+                              !_hasManuallyToggledExclusion) {
+                            _excludeFromExpenses =
+                                TransactionClassifier.isCapitalCategory(
+                                  category,
+                                ) ||
+                                _selectedGoal != null;
+                          }
+                        });
                       },
                     );
                   }).toList(),
@@ -992,6 +1022,14 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                                     _selectedGoal = null;
                                   } else {
                                     _selectedGoal = goal;
+                                  }
+                                  if (_type.isExpense &&
+                                      !_hasManuallyToggledExclusion) {
+                                    _excludeFromExpenses =
+                                        _selectedGoal != null ||
+                                        TransactionClassifier.isCapitalCategory(
+                                          _selectedCategory,
+                                        );
                                   }
                                 });
                               },
@@ -1149,6 +1187,38 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                   onChanged: (val) => setState(() => _isRecurring = val),
                 ),
               ),
+              if (_type.isExpense) ...[
+                const SizedBox(height: 12),
+                GlassContainer(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    secondary: Icon(
+                      Icons.savings_outlined,
+                      color: _excludeFromExpenses
+                          ? colorScheme.primary
+                          : colorScheme.onSurfaceVariant,
+                    ),
+                    title: Text(
+                      'Exclude from Expense List',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Counts in cash balance & savings rate, hidden from spending charts',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    value: _excludeFromExpenses,
+                    onChanged: (val) => setState(() {
+                      _excludeFromExpenses = val;
+                      _hasManuallyToggledExclusion = true;
+                    }),
+                  ),
+                ),
+              ],
               const SizedBox(height: 24),
 
               // Receipt/Photo Section
@@ -1311,6 +1381,8 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
         _type = type;
         _selectedCategory = null; // Reset category on type change
         _selectedGoal = null; // Reset goal on type change
+        _excludeFromExpenses = false;
+        _hasManuallyToggledExclusion = false;
       }),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),

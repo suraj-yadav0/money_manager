@@ -10,6 +10,7 @@ import '../../../core/providers/app_state_provider.dart';
 import '../../../core/providers/auth_providers.dart';
 import '../../../core/presentation/glass_widgets.dart';
 import '../../transactions/screens/add_transaction_screen.dart';
+import '../../transactions/services/transaction_classifier.dart';
 import '../providers/dashboard_providers.dart';
 
 /// Fast, vibrant recent transactions list
@@ -65,13 +66,24 @@ class RecentTransactions extends ConsumerWidget {
               final index = entry.key;
               final item = entry.value;
               final isLast = index == transactions.length - 1;
-              final isExpense = item.transaction.type == 'expense';
-              final catColor = isExpense ? AppTheme.danger : AppTheme.success;
+              final tx = item.transaction;
+              final cat = item.category;
+              final isIncome = tx.type == 'income';
+              final isTransfer = TransactionClassifier.isTransfer(tx);
+              final isCapital = TransactionClassifier.isCapitalAllocation(tx, cat);
+              final badgeLabel = TransactionClassifier.nonExpenseBadgeLabel(tx, cat);
+              final catColor = isIncome
+                  ? AppTheme.success
+                  : isTransfer
+                      ? Theme.of(context).colorScheme.primary
+                      : isCapital
+                          ? AppTheme.chakraBlue
+                          : AppTheme.danger;
 
               return Column(
                 children: [
                   Dismissible(
-                    key: Key(item.transaction.id.toString()),
+                    key: Key(tx.id.toString()),
                     direction: DismissDirection.horizontal,
                     background: Container(
                       color: AppTheme.danger,
@@ -123,7 +135,7 @@ class RecentTransactions extends ConsumerWidget {
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               child: Icon(
-                                _getCategoryIcon(item.category?.icon),
+                                _getCategoryIcon(cat?.icon),
                                 color: catColor,
                                 size: 22,
                               ),
@@ -135,25 +147,50 @@ class RecentTransactions extends ConsumerWidget {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    item.transaction.note?.isNotEmpty == true
-                                        ? item.transaction.note!
-                                        : (item.category?.name ?? 'General'),
-                                    style: GoogleFonts.inter(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                      color: isDark ? Colors.white : const Color(0xFF0F172A),
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 2,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        tx.note?.isNotEmpty == true
+                                            ? tx.note!
+                                            : (cat?.name ?? 'General'),
+                                        style: GoogleFonts.inter(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                          color: isDark ? Colors.white : const Color(0xFF0F172A),
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      if (badgeLabel != null)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 1.5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: catColor.withValues(alpha: 0.14),
+                                            borderRadius: BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            badgeLabel,
+                                            style: GoogleFonts.inter(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w600,
+                                              color: catColor,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
                                     [
-                                      item.category?.name ?? 'Category',
-                                      Formatters.relativeDate(item.transaction.timestamp),
-                                      if (item.transaction.paymentMode != null)
-                                        item.transaction.paymentMode!,
+                                      cat?.name ?? 'Category',
+                                      Formatters.relativeDate(tx.timestamp),
+                                      if (tx.paymentMode != null) tx.paymentMode!,
                                     ].join(' • '),
                                     style: GoogleFonts.inter(
                                       fontSize: 11.5,
@@ -169,11 +206,11 @@ class RecentTransactions extends ConsumerWidget {
 
                             // Amount
                             Text(
-                              '${isExpense ? '-' : '+'}${Formatters.currency(item.transaction.amount, symbol: currencySymbol)}',
+                              '${isIncome ? '+' : '-'}${Formatters.currency(tx.amount, symbol: currencySymbol)}',
                               style: GoogleFonts.outfit(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w700,
-                                color: isExpense ? AppTheme.danger : AppTheme.success,
+                                color: catColor,
                               ),
                             ),
                           ],

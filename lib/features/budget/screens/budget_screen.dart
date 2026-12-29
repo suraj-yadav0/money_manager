@@ -9,6 +9,7 @@ import '../../../core/database/database.dart';
 import '../../../core/providers/app_state_provider.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/icon_helper.dart';
+import '../../transactions/services/transaction_classifier.dart';
 import '../../settings/screens/settings_screen.dart';
 import '../providers/budget_provider.dart';
 import '../widgets/budget_summary_card.dart';
@@ -274,10 +275,13 @@ class _BudgetSettingsSheetState extends ConsumerState<_BudgetSettingsSheet> {
     try {
       final db = ref.read(databaseProvider);
 
-      // Fetch all expense categories
-      final categories = await (db.select(
+      // Fetch consumption expense categories (exclude savings/investments)
+      final rawCategories = await (db.select(
         db.categories,
       )..where((c) => c.type.equals('expense'))).get();
+      final categories = rawCategories
+          .where((c) => !TransactionClassifier.isCapitalCategory(c))
+          .toList();
 
       // Fetch average monthly spending per category (last 3 months)
       final avgSpending = await ref.read(categoryAvgSpendingProvider.future);

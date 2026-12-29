@@ -5,6 +5,7 @@ import '../../../core/database/database.dart';
 import '../../../core/providers/app_state_provider.dart';
 import '../../../core/utils/constants.dart';
 import '../../../core/utils/formatters.dart';
+import '../../transactions/services/transaction_classifier.dart';
 
 /// Available date filters for the dashboard
 enum DashboardDateFilter {
@@ -166,7 +167,11 @@ class DashboardStats {
     this.capitalAllocations = 0,
   });
 
-  int get savingsRate => totalIncome > 0 ? (((totalIncome - totalExpenses) / totalIncome) * 100).clamp(0, 100).round() : 0;
+  int get savingsRate => totalIncome > 0
+      ? (((totalIncome - consumptionExpenses) / totalIncome) * 100)
+          .clamp(0, 100)
+          .round()
+      : 0;
 
   factory DashboardStats.empty() => DashboardStats(
     totalIncome: 0,
@@ -222,31 +227,21 @@ final dashboardStatsProvider = StreamProvider<DashboardStats>((ref) async* {
         totalIncome += tx.amount;
         incomeCategoryTotals[tx.categoryId] =
             (incomeCategoryTotals[tx.categoryId] ?? 0) + tx.amount;
+      } else if (TransactionClassifier.isTransfer(tx)) {
+        // Internal transfers / card repayments are not expenses or spending
+        continue;
       } else {
         totalExpenses += tx.amount;
-
         final cat = categoryObjMap[tx.categoryId];
-        final catName = (cat?.name ?? '').toLowerCase();
-        final catIcon = (cat?.icon ?? '').toLowerCase();
-        final isCapital = tx.goalId != null ||
-            catName == 'investments' ||
-            catName == 'investment' ||
-            catName == 'savings' ||
-            catIcon == 'show_chart' ||
-            catIcon == 'trending_up' ||
-            catIcon == 'savings';
 
-        if (isCapital) {
+        if (tx.goalId != null) {
+          goalAllocatedAmount += tx.amount;
+        }
+
+        if (TransactionClassifier.isCapitalAllocation(tx, cat)) {
           capitalAllocations += tx.amount;
         } else {
           consumptionExpenses += tx.amount;
-        }
-
-        // Track goal allocations separately - don't add to category breakdown
-        if (tx.goalId != null) {
-          goalAllocatedAmount += tx.amount;
-        } else {
-          // Only add non-goal expenses to category breakdown
           expenseCategoryTotals[tx.categoryId] =
               (expenseCategoryTotals[tx.categoryId] ?? 0) + tx.amount;
         }
@@ -265,11 +260,6 @@ final dashboardStatsProvider = StreamProvider<DashboardStats>((ref) async* {
       incomeCategoryBreakdown[name] = entry.value;
     }
 
-    // Add goal allocations as a separate entry if any exist
-    if (goalAllocatedAmount > 0) {
-      categoryBreakdown['Savings Goals'] = goalAllocatedAmount;
-    }
-
     // Calculate carry forward metrics if enabled
     final carryForwardEnabled = settings?.carryForwardEnabled ?? true;
     double carriedForward = 0.0;
@@ -286,7 +276,7 @@ final dashboardStatsProvider = StreamProvider<DashboardStats>((ref) async* {
       for (final tx in priorTxs) {
         if (tx.type == 'income') {
           priorIncome += tx.amount;
-        } else {
+        } else if (!TransactionClassifier.isTransfer(tx)) {
           priorExpenses += tx.amount;
         }
       }
@@ -466,6 +456,7 @@ class DrillDownParams {
 
   /// Transaction type: 'expense' or 'income'
   final String transactionType;
+  final bool excludeNonConsumption;
 
   const DrillDownParams({
     this.categoryName,
@@ -473,6 +464,7 @@ class DrillDownParams {
     required this.start,
     required this.end,
     required this.transactionType,
+    this.excludeNonConsumption = true,
   });
 
   @override
@@ -483,10 +475,18 @@ class DrillDownParams {
           date == other.date &&
           start == other.start &&
           end == other.end &&
-          transactionType == other.transactionType;
+          transactionType == other.transactionType &&
+          excludeNonConsumption == other.excludeNonConsumption;
 
   @override
-  int get hashCode => Object.hash(categoryName, date, start, end, transactionType);
+  int get hashCode => Object.hash(
+    categoryName,
+    date,
+    start,
+    end,
+    transactionType,
+    excludeNonConsumption,
+  );
 }
 
 /// Provider that fetches detailed transactions for chart drill-down.
@@ -526,17 +526,32 @@ final drillDownTransactionsProvider =
 
       final rows = await query.get();
 
-      final results = rows.map((row) {
-        return TransactionWithCategory(
-          transaction: row.readTable(db.transactions),
-          category: row.readTableOrNull(db.categories),
-        );
-      }).toList();
+      final results = rows
+          .map((row) {
+            return TransactionWithCategory(
+              transaction: row.readTable(db.transactions),
+              category: row.readTableOrNull(db.categories),
+            );
+          })
+          .where((t) {
+            if (params.excludeNonConsumption &&
+                params.transactionType == 'expense' &&
+                params.categoryName == null &&
+                TransactionClassifier.isExcludedFromExpenses(
+                  t.transaction,
+                  t.category,
+                )) {
+              return false;
+            }
+            return true;
+          })
+          .toList();
 
       // If a category name filter is provided, keep only matching rows.
       // The 'Savings Goals' pseudo-category is matched via goalId != null.
       if (params.categoryName != null) {
-        if (params.categoryName == 'Savings Goals' || params.categoryName!.contains('Savings Goals')) {
+        if (params.categoryName == 'Savings Goals' ||
+            params.categoryName!.contains('Savings Goals')) {
           return results
               .where((t) => t.transaction.goalId != null)
               .toList();

@@ -5,6 +5,7 @@ import '../../../core/database/database.dart';
 import '../../../core/providers/app_state_provider.dart';
 import '../../../core/utils/formatters.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
+import '../../transactions/services/transaction_classifier.dart';
 
 /// Budget statistics for a category
 class CategoryBudgetStats {
@@ -109,20 +110,28 @@ final budgetStatsProvider = StreamProvider<BudgetStats>((ref) async* {
     periodLabel = Formatters.month(selectedMonth);
   }
 
-  // Watch all expenses up to the end of the selected month
+  // Watch all consumption expenses up to the end of the selected month
   final transactionsQuery = db.select(db.transactions)
     ..where(
       (t) =>
           t.timestamp.isSmallerOrEqualValue(monthEnd) &
           t.type.equals('expense') &
-          t.goalId.isNull(),
+          t.goalId.isNull() &
+          t.excludeFromExpenses.equals(false),
     );
 
   await for (final transactions in transactionsQuery.watch()) {
-    // Get categories with positive monthly budgets
-    final categoriesQuery = db.select(db.categories)
-      ..where((c) => c.monthlyBudget.isBiggerThanValue(0));
-    final categories = await categoriesQuery.get();
+    // Get non-capital categories with positive monthly budgets
+    final allCategories = await db.select(db.categories).get();
+    final categoryObjMap = {for (final c in allCategories) c.id: c};
+    final categories = allCategories
+        .where(
+          (c) =>
+              (c.monthlyBudget ?? 0) > 0 &&
+              c.type == 'expense' &&
+              !TransactionClassifier.isCapitalCategory(c),
+        )
+        .toList();
 
     // Separate selected month transactions and historical prior transactions
     final Map<int, double> categorySpending = {};
@@ -130,6 +139,10 @@ final budgetStatsProvider = StreamProvider<BudgetStats>((ref) async* {
     DateTime earliestDate = selectedMonth;
 
     for (final tx in transactions) {
+      final cat = categoryObjMap[tx.categoryId];
+      if (!TransactionClassifier.isConsumptionExpense(tx, cat)) {
+        continue;
+      }
       if (tx.timestamp.isBefore(monthStart)) {
         if (tx.timestamp.isBefore(earliestDate)) {
           earliestDate = tx.timestamp;
@@ -241,20 +254,26 @@ final categoryAvgSpendingProvider = FutureProvider<Map<int, double>>((
   final threeMonthsAgo = DateTime(now.year, now.month - 3, 1);
   final currentMonthStart = DateTime(now.year, now.month, 1);
 
-  // Get all expenses from the last 3 complete months (excluding current month)
+  final categories = await db.select(db.categories).get();
+  final categoryObjMap = {for (final c in categories) c.id: c};
+
+  // Get all consumption expenses from the last 3 complete months (excluding current month)
   final transactionsQuery = db.select(db.transactions)
     ..where(
       (t) =>
           t.timestamp.isBiggerOrEqualValue(threeMonthsAgo) &
           t.timestamp.isSmallerThanValue(currentMonthStart) &
           t.type.equals('expense') &
-          t.goalId.isNull(),
+          t.goalId.isNull() &
+          t.excludeFromExpenses.equals(false),
     );
   final transactions = await transactionsQuery.get();
 
-  // Calculate total spending per category
+  // Calculate total spending per category (consumption only)
   final Map<int, double> totalSpending = {};
   for (final tx in transactions) {
+    final cat = categoryObjMap[tx.categoryId];
+    if (!TransactionClassifier.isConsumptionExpense(tx, cat)) continue;
     totalSpending[tx.categoryId] =
         (totalSpending[tx.categoryId] ?? 0) + tx.amount;
   }

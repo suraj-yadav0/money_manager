@@ -289,7 +289,7 @@ class BalanceCard extends ConsumerWidget {
                                   alignment: Alignment.centerLeft,
                                   child: Text(
                                     Formatters.currency(
-                                      stats.totalExpenses,
+                                      stats.consumptionExpenses,
                                       symbol: currencySymbol,
                                     ),
                                     style: GoogleFonts.outfit(
@@ -299,6 +299,17 @@ class BalanceCard extends ConsumerWidget {
                                     ),
                                   ),
                                 ),
+                                if (stats.capitalAllocations > 0)
+                                  Text(
+                                    '+ ${Formatters.compactCurrency(stats.capitalAllocations, symbol: currencySymbol)} saved/inv.',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.inter(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.chakraBlue,
+                                    ),
+                                  ),
                               ],
                             ),
                           ),

@@ -12,6 +12,7 @@ import '../../../core/database/database.dart';
 import '../../../core/providers/app_state_provider.dart';
 import '../../../core/providers/auth_providers.dart';
 import 'add_transaction_screen.dart';
+import '../services/transaction_classifier.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
 import '../../accounts/providers/account_providers.dart';
 import '../../goals/providers/goals_provider.dart';
@@ -29,14 +30,226 @@ class AllTransactionsScreen extends ConsumerStatefulWidget {
 class _AllTransactionsScreenState extends ConsumerState<AllTransactionsScreen> {
   final _searchController = TextEditingController();
   String _searchQuery = '';
-  String _selectedType = 'all'; // 'all', 'expense', 'income'
-  int? _selectedCategoryId;
+  DateTime? _selectedMonth =
+      DateTime(DateTime.now().year, DateTime.now().month);
+  String _selectedType = 'all'; // 'all', 'expense', 'capital', 'income', 'recurring'
+  bool _hideExcludedInAll = false;
+  final Set<int> _selectedCategoryIds = {};
+  String? _selectedPaymentMode;
+  String _sortBy = 'newest'; // 'newest', 'oldest', 'highest', 'lowest'
   bool _hideGestureTip = false;
 
   @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _shiftMonth(int delta) {
+    setState(() {
+      final base = _selectedMonth ??
+          DateTime(DateTime.now().year, DateTime.now().month);
+      _selectedMonth = DateTime(base.year, base.month + delta);
+    });
+  }
+
+  bool _matchesMonth(DateTime ts, DateTime? month) {
+    if (month == null) return true;
+    return ts.year == month.year && ts.month == month.month;
+  }
+
+  void _clearSubFilters({bool includeMonthReset = false}) {
+    setState(() {
+      _searchController.clear();
+      _searchQuery = '';
+      _selectedType = 'all';
+      _hideExcludedInAll = false;
+      _selectedCategoryIds.clear();
+      _selectedPaymentMode = null;
+      _sortBy = 'newest';
+      if (includeMonthReset) {
+        _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month);
+      }
+    });
+  }
+
+  Future<void> _openMonthPicker(
+    BuildContext context,
+    List<TransactionWithCategory> allTransactions,
+  ) async {
+    final now = DateTime.now();
+    int pickerYear = _selectedMonth?.year ?? now.year;
+
+    // Count transactions per (year, month)
+    final monthCounts = <String, int>{};
+    for (final item in allTransactions) {
+      final ts = item.transaction.timestamp;
+      final key = '${ts.year}-${ts.month}';
+      monthCounts[key] = (monthCounts[key] ?? 0) + 1;
+    }
+
+    const monthShortNames = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetCtx) {
+        final theme = Theme.of(sheetCtx);
+        final colorScheme = theme.colorScheme;
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          'Filter by Month',
+                          style: GoogleFonts.outfit(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const Spacer(),
+                        TextButton(
+                          onPressed: () {
+                            setState(() => _selectedMonth = null);
+                            Navigator.of(sheetCtx).pop();
+                          },
+                          child: const Text('All Months'),
+                        ),
+                        FilledButton.tonal(
+                          onPressed: () {
+                            setState(
+                              () => _selectedMonth =
+                                  DateTime(now.year, now.month),
+                            );
+                            Navigator.of(sheetCtx).pop();
+                          },
+                          child: const Text('This Month'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        IconButton(
+                          onPressed: () => setSheetState(() => pickerYear--),
+                          icon: const Icon(Icons.chevron_left),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Text(
+                            '$pickerYear',
+                            style: GoogleFonts.outfit(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => setSheetState(() => pickerYear++),
+                          icon: const Icon(Icons.chevron_right),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: 12,
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 4,
+                        mainAxisSpacing: 8,
+                        crossAxisSpacing: 8,
+                        childAspectRatio: 2.0,
+                      ),
+                      itemBuilder: (_, idx) {
+                        final m = idx + 1;
+                        final isSelected = _selectedMonth != null &&
+                            _selectedMonth!.year == pickerYear &&
+                            _selectedMonth!.month == m;
+                        final count = monthCounts['$pickerYear-$m'] ?? 0;
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () {
+                            setState(
+                              () => _selectedMonth = DateTime(pickerYear, m),
+                            );
+                            Navigator.of(sheetCtx).pop();
+                          },
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? colorScheme.primary
+                                  : colorScheme.surfaceContainerHighest
+                                      .withAlpha(count > 0 ? 140 : 60),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: isSelected
+                                    ? colorScheme.primary
+                                    : colorScheme.outlineVariant.withAlpha(
+                                        count > 0 ? 110 : 40,
+                                      ),
+                              ),
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  monthShortNames[idx],
+                                  style: theme.textTheme.labelLarge?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: isSelected
+                                        ? colorScheme.onPrimary
+                                        : count > 0
+                                            ? colorScheme.onSurface
+                                            : colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                                if (count > 0)
+                                  Text(
+                                    '$count',
+                                    style:
+                                        theme.textTheme.labelSmall?.copyWith(
+                                      fontSize: 10,
+                                      color: isSelected
+                                          ? colorScheme.onPrimary.withAlpha(220)
+                                          : colorScheme.primary,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   @override
@@ -59,6 +272,19 @@ class _AllTransactionsScreenState extends ConsumerState<AllTransactionsScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         iconTheme: IconThemeData(color: theme.colorScheme.onSurface),
+        actions: [
+          if (_selectedType != 'all' ||
+              _hideExcludedInAll ||
+              _selectedCategoryIds.isNotEmpty ||
+              _selectedPaymentMode != null ||
+              _searchQuery.isNotEmpty ||
+              _sortBy != 'newest')
+            IconButton(
+              tooltip: 'Reset Filters',
+              icon: const Icon(Icons.filter_alt_off_outlined),
+              onPressed: () => _clearSubFilters(),
+            ),
+        ],
       ),
       body: transactionsAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -86,57 +312,171 @@ class _AllTransactionsScreenState extends ConsumerState<AllTransactionsScreen> {
             );
           }
 
-          // Extract unique categories from current transactions
-          final availableCategories = <Category>[];
-          final seenCategoryIds = <int>{};
-          for (final item in transactions) {
-            if (item.category != null && !seenCategoryIds.contains(item.category!.id)) {
-              seenCategoryIds.add(item.category!.id);
-              availableCategories.add(item.category!);
+          // Scope by selected month first (null = All Months)
+          final monthScoped = transactions
+              .where((item) => _matchesMonth(item.transaction.timestamp, _selectedMonth))
+              .toList();
+
+          // Compute monthly summary totals (consumption vs capital vs income)
+          double monthConsumptionSpend = 0;
+          double monthSavedAndInvested = 0;
+          double monthIncome = 0;
+          for (final item in monthScoped) {
+            if (item.transaction.type == 'income') {
+              monthIncome += item.transaction.amount;
+            } else if (TransactionClassifier.isConsumptionExpense(
+              item.transaction,
+              item.category,
+            )) {
+              monthConsumptionSpend += item.transaction.amount;
+            } else if (TransactionClassifier.isCapitalAllocation(
+              item.transaction,
+              item.category,
+            )) {
+              monthSavedAndInvested += item.transaction.amount;
             }
+          }
+
+          // Extract available payment modes and categories in active month
+          final availablePaymentModes = <String>{};
+          final categoryById = <int, Category>{};
+          for (final item in transactions) {
+            if (item.category != null) {
+              categoryById[item.category!.id] = item.category!;
+            }
+          }
+          final monthCategoryIds = <int>{};
+          for (final item in monthScoped) {
+            final pm = item.transaction.paymentMode?.trim();
+            if (pm != null && pm.isNotEmpty) {
+              availablePaymentModes.add(pm);
+            }
+            if (item.category != null) {
+              monthCategoryIds.add(item.category!.id);
+            }
+          }
+          final sortedModes = availablePaymentModes.toList()..sort();
+
+          final availableCategories = <Category>[];
+          for (final catId in {...monthCategoryIds, ..._selectedCategoryIds}) {
+            final cat = categoryById[catId];
+            if (cat == null) continue;
+            if (!_selectedCategoryIds.contains(catId)) {
+              if (_selectedType == 'expense' &&
+                  (cat.type == 'income' ||
+                      TransactionClassifier.isCapitalCategory(cat))) {
+                continue;
+              }
+              if (_selectedType == 'capital' &&
+                  !TransactionClassifier.isCapitalCategory(cat)) {
+                continue;
+              }
+              if (_selectedType == 'income' && cat.type != 'income') {
+                continue;
+              }
+            }
+            availableCategories.add(cat);
           }
           availableCategories.sort((a, b) => a.name.compareTo(b.name));
 
-          // Filter transactions
-          final filtered = transactions.where((item) {
-            if (_selectedType == 'expense' && item.transaction.type != 'expense') {
+          // Filter transactions cleanly
+          final filtered = monthScoped.where((item) {
+            final tx = item.transaction;
+            final cat = item.category;
+            final isIncome = tx.type == 'income';
+            final isConsumption =
+                TransactionClassifier.isConsumptionExpense(tx, cat);
+            final isCapitalOrTransfer =
+                TransactionClassifier.isCapitalAllocation(tx, cat) ||
+                    TransactionClassifier.isTransfer(tx);
+
+            if (_selectedType == 'expense' && !isConsumption) {
               return false;
             }
-            if (_selectedType == 'income' && item.transaction.type != 'income') {
+            if (_selectedType == 'capital' && !isCapitalOrTransfer) {
               return false;
             }
-            if (_selectedCategoryId != null &&
-                item.transaction.categoryId != _selectedCategoryId) {
+            if (_selectedType == 'income' && !isIncome) {
               return false;
             }
+            if (_selectedType == 'recurring' && !tx.isRecurring) {
+              return false;
+            }
+            if (_selectedType == 'all' &&
+                _hideExcludedInAll &&
+                TransactionClassifier.isExcludedFromExpenses(tx, cat)) {
+              return false;
+            }
+
+            if (_selectedCategoryIds.isNotEmpty &&
+                !_selectedCategoryIds.contains(tx.categoryId)) {
+              return false;
+            }
+
+            if (_selectedPaymentMode != null &&
+                (tx.paymentMode ?? '').toLowerCase() !=
+                    _selectedPaymentMode!.toLowerCase()) {
+              return false;
+            }
+
             if (_searchQuery.isNotEmpty) {
               final q = _searchQuery.toLowerCase();
-              final noteMatch = (item.transaction.note ?? '').toLowerCase().contains(q);
-              final catMatch = (item.category?.name ?? '').toLowerCase().contains(q);
+              final noteMatch = (tx.note ?? '').toLowerCase().contains(q);
+              final catMatch = (cat?.name ?? '').toLowerCase().contains(q);
               final paymentMatch =
-                  (item.transaction.paymentMode ?? '').toLowerCase().contains(q);
-              final amountStr = item.transaction.amount.toString();
+                  (tx.paymentMode ?? '').toLowerCase().contains(q);
+              final badgeMatch =
+                  (TransactionClassifier.nonExpenseBadgeLabel(tx, cat) ?? '')
+                      .toLowerCase()
+                      .contains(q);
+              final amountStr = tx.amount.toString();
               final amountFormatted = Formatters.currency(
-                item.transaction.amount,
+                tx.amount,
                 symbol: '',
               ).toLowerCase();
-              final amountMatch = amountStr.contains(q) || amountFormatted.contains(q);
-              if (!noteMatch && !catMatch && !paymentMatch && !amountMatch) {
+              final amountMatch =
+                  amountStr.contains(q) || amountFormatted.contains(q);
+              if (!noteMatch &&
+                  !catMatch &&
+                  !paymentMatch &&
+                  !badgeMatch &&
+                  !amountMatch) {
                 return false;
               }
             }
             return true;
           }).toList();
 
-          // Group filtered transactions by date
-          final grouped = <String, List<TransactionWithCategory>>{};
-          for (var item in filtered) {
-            final dateKey = Formatters.date(item.transaction.timestamp);
-            if (!grouped.containsKey(dateKey)) {
-              grouped[dateKey] = [];
+          // Sort filtered transactions
+          filtered.sort((a, b) {
+            switch (_sortBy) {
+              case 'oldest':
+                return a.transaction.timestamp
+                    .compareTo(b.transaction.timestamp);
+              case 'highest':
+                return b.transaction.amount.compareTo(a.transaction.amount);
+              case 'lowest':
+                return a.transaction.amount.compareTo(b.transaction.amount);
+              case 'newest':
+              default:
+                return b.transaction.timestamp
+                    .compareTo(a.transaction.timestamp);
             }
-            grouped[dateKey]!.add(item);
+          });
+
+          // Group filtered transactions by date when chronological sort is active
+          final groupByDate = _sortBy == 'newest' || _sortBy == 'oldest';
+          final grouped = <String, List<TransactionWithCategory>>{};
+          if (groupByDate) {
+            for (final item in filtered) {
+              final dateKey = Formatters.date(item.transaction.timestamp);
+              grouped.putIfAbsent(dateKey, () => []).add(item);
+            }
           }
+
+          final latestTxDate = transactions
+              .map((e) => e.transaction.timestamp)
+              .reduce((a, b) => a.isAfter(b) ? a : b);
 
           return RefreshIndicator(
             onRefresh: () async {
@@ -144,63 +484,328 @@ class _AllTransactionsScreenState extends ConsumerState<AllTransactionsScreen> {
             },
             child: Column(
               children: [
-                // Search Input Field
+                // Month-Wise Navigator Bar
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Container(
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: colorScheme.surfaceContainerHighest
+                                .withAlpha(110),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: colorScheme.outlineVariant.withAlpha(70),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              IconButton(
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 34,
+                                  minHeight: 34,
+                                ),
+                                tooltip: 'Previous month',
+                                icon: const Icon(Icons.chevron_left, size: 20),
+                                onPressed: () => _shiftMonth(-1),
+                              ),
+                              Expanded(
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(8),
+                                  onTap: () =>
+                                      _openMonthPicker(context, transactions),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        Icons.calendar_month_outlined,
+                                        size: 15,
+                                        color: colorScheme.primary,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Flexible(
+                                        child: Text(
+                                          _selectedMonth == null
+                                              ? 'All Months'
+                                              : Formatters.month(
+                                                  _selectedMonth!,
+                                                ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: GoogleFonts.outfit(
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 13.5,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 2),
+                                      const Icon(
+                                        Icons.keyboard_arrow_down,
+                                        size: 16,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 34,
+                                  minHeight: 34,
+                                ),
+                                tooltip: 'Next month',
+                                icon: const Icon(Icons.chevron_right, size: 20),
+                                onPressed: () => _shiftMonth(1),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        label: const Text('All Months'),
+                        selected: _selectedMonth == null,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (selected) {
+                          setState(() {
+                            if (selected) {
+                              _selectedMonth = null;
+                            } else {
+                              _selectedMonth = DateTime(
+                                DateTime.now().year,
+                                DateTime.now().month,
+                              );
+                            }
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Monthly Summary Strip (Consumption Spend, Saved & Inv., Income)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
                   child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
                     decoration: BoxDecoration(
-                      color: colorScheme.surfaceContainerHighest.withAlpha(120),
-                      borderRadius: BorderRadius.circular(14),
+                      color:
+                          colorScheme.surfaceContainerHighest.withAlpha(85),
+                      borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: colorScheme.outlineVariant.withAlpha(70),
+                        color: colorScheme.outlineVariant.withAlpha(60),
                       ),
                     ),
-                    child: TextField(
-                      controller: _searchController,
-                      onChanged: (val) => setState(() => _searchQuery = val.trim()),
-                      style: GoogleFonts.inter(fontSize: 14),
-                      decoration: InputDecoration(
-                        hintText: 'Search note, payee, amount...',
-                        hintStyle: GoogleFonts.inter(
-                          fontSize: 14,
-                          color: colorScheme.onSurfaceVariant,
+                    child: Row(
+                      children: [
+                        _buildSummaryMetric(
+                          context,
+                          label: 'Expenses',
+                          value: Formatters.compactCurrency(
+                            monthConsumptionSpend,
+                            symbol: currencySymbol,
+                          ),
+                          valueColor: colorScheme.error,
                         ),
-                        prefixIcon: const Icon(Icons.search, size: 20),
-                        suffixIcon: _searchQuery.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.clear, size: 18),
-                                onPressed: () {
-                                  _searchController.clear();
-                                  setState(() => _searchQuery = '');
-                                },
-                              )
-                            : null,
-                        border: InputBorder.none,
-                        contentPadding: const EdgeInsets.symmetric(
-                          vertical: 12,
-                          horizontal: 12,
+                        _verticalMetricDivider(colorScheme),
+                        _buildSummaryMetric(
+                          context,
+                          label: 'Saved & Inv.',
+                          value: Formatters.compactCurrency(
+                            monthSavedAndInvested,
+                            symbol: currencySymbol,
+                          ),
+                          valueColor: AppTheme.chakraBlue,
                         ),
-                      ),
+                        _verticalMetricDivider(colorScheme),
+                        _buildSummaryMetric(
+                          context,
+                          label: 'Income',
+                          value: Formatters.compactCurrency(
+                            monthIncome,
+                            symbol: currencySymbol,
+                          ),
+                          valueColor: AppTheme.success,
+                        ),
+                        _verticalMetricDivider(colorScheme),
+                        _buildSummaryMetric(
+                          context,
+                          label: 'Shown',
+                          value: '${filtered.length}',
+                          valueColor: colorScheme.onSurface,
+                        ),
+                      ],
                     ),
                   ),
                 ),
 
-                // Filter Chips Bar
+                // Search Input + Payment Mode & Sort Controls
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: colorScheme.surfaceContainerHighest
+                                .withAlpha(120),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: colorScheme.outlineVariant.withAlpha(70),
+                            ),
+                          ),
+                          child: TextField(
+                            controller: _searchController,
+                            onChanged: (val) =>
+                                setState(() => _searchQuery = val.trim()),
+                            style: GoogleFonts.inter(fontSize: 13.5),
+                            decoration: InputDecoration(
+                              hintText: 'Search note, payee, amount...',
+                              hintStyle: GoogleFonts.inter(
+                                fontSize: 13.5,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                              prefixIcon: const Icon(Icons.search, size: 19),
+                              suffixIcon: _searchQuery.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(Icons.clear, size: 18),
+                                      onPressed: () {
+                                        _searchController.clear();
+                                        setState(() => _searchQuery = '');
+                                      },
+                                    )
+                                  : null,
+                              border: InputBorder.none,
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: 10,
+                                horizontal: 10,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (sortedModes.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        PopupMenuButton<String>(
+                          tooltip: 'Payment Mode',
+                          initialValue: _selectedPaymentMode ?? '__all__',
+                          onSelected: (val) {
+                            setState(() {
+                              _selectedPaymentMode =
+                                  val == '__all__' ? null : val;
+                            });
+                          },
+                          itemBuilder: (_) => [
+                            const PopupMenuItem(
+                              value: '__all__',
+                              child: Text('All Payment Modes'),
+                            ),
+                            ...sortedModes.map(
+                              (mode) => PopupMenuItem(
+                                value: mode,
+                                child: Text(mode),
+                              ),
+                            ),
+                          ],
+                          child: Container(
+                            height: 44,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            decoration: BoxDecoration(
+                              color: _selectedPaymentMode != null
+                                  ? colorScheme.primary.withAlpha(30)
+                                  : colorScheme.surfaceContainerHighest
+                                      .withAlpha(120),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: _selectedPaymentMode != null
+                                    ? colorScheme.primary
+                                    : colorScheme.outlineVariant.withAlpha(70),
+                              ),
+                            ),
+                            child: Icon(
+                              Icons.account_balance_wallet_outlined,
+                              size: 19,
+                              color: _selectedPaymentMode != null
+                                  ? colorScheme.primary
+                                  : colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(width: 6),
+                      PopupMenuButton<String>(
+                        tooltip: 'Sort Order',
+                        initialValue: _sortBy,
+                        onSelected: (val) => setState(() => _sortBy = val),
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(
+                            value: 'newest',
+                            child: Text('Newest First'),
+                          ),
+                          PopupMenuItem(
+                            value: 'oldest',
+                            child: Text('Oldest First'),
+                          ),
+                          PopupMenuItem(
+                            value: 'highest',
+                            child: Text('Highest Amount'),
+                          ),
+                          PopupMenuItem(
+                            value: 'lowest',
+                            child: Text('Lowest Amount'),
+                          ),
+                        ],
+                        child: Container(
+                          height: 44,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          decoration: BoxDecoration(
+                            color: _sortBy != 'newest'
+                                ? colorScheme.primary.withAlpha(30)
+                                : colorScheme.surfaceContainerHighest
+                                    .withAlpha(120),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: _sortBy != 'newest'
+                                  ? colorScheme.primary
+                                  : colorScheme.outlineVariant.withAlpha(70),
+                            ),
+                          ),
+                          child: Icon(
+                            Icons.sort_rounded,
+                            size: 19,
+                            color: _sortBy != 'newest'
+                                ? colorScheme.primary
+                                : colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Type & Exclusion & Category Filter Chips Bar
                 SizedBox(
                   height: 42,
-                  child: ListView(
+                  child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: 16),
-                    children: [
+                    child: Row(
+                      children: [
                       ChoiceChip(
                         label: const Text('All'),
-                        selected: _selectedType == 'all' && _selectedCategoryId == null,
+                        selected: _selectedType == 'all' &&
+                            _selectedCategoryIds.isEmpty &&
+                            !_hideExcludedInAll &&
+                            _selectedPaymentMode == null,
                         onSelected: (selected) {
                           if (selected) {
-                            setState(() {
-                              _selectedType = 'all';
-                              _selectedCategoryId = null;
-                            });
+                            _clearSubFilters();
                           }
                         },
                       ),
@@ -216,6 +821,16 @@ class _AllTransactionsScreenState extends ConsumerState<AllTransactionsScreen> {
                       ),
                       const SizedBox(width: 8),
                       ChoiceChip(
+                        label: const Text('Savings & Inv.'),
+                        selected: _selectedType == 'capital',
+                        onSelected: (selected) {
+                          setState(() {
+                            _selectedType = selected ? 'capital' : 'all';
+                          });
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      ChoiceChip(
                         label: const Text('Income'),
                         selected: _selectedType == 'income',
                         onSelected: (selected) {
@@ -224,8 +839,43 @@ class _AllTransactionsScreenState extends ConsumerState<AllTransactionsScreen> {
                           });
                         },
                       ),
+                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        label: const Text('Recurring'),
+                        selected: _selectedType == 'recurring',
+                        onSelected: (selected) {
+                          setState(() {
+                            _selectedType = selected ? 'recurring' : 'all';
+                          });
+                        },
+                      ),
+                      if (_selectedType == 'all') ...[
+                        const SizedBox(width: 8),
+                        FilterChip(
+                          label: const Text('Hide Savings & Inv.'),
+                          selected: _hideExcludedInAll,
+                          onSelected: (selected) {
+                            setState(() => _hideExcludedInAll = selected);
+                          },
+                        ),
+                      ],
+                      if (_selectedPaymentMode != null) ...[
+                        const SizedBox(width: 8),
+                        FilterChip(
+                          label: Text(_selectedPaymentMode!),
+                          selected: true,
+                          avatar: const Icon(
+                            Icons.account_balance_wallet_outlined,
+                            size: 14,
+                          ),
+                          onSelected: (_) {
+                            setState(() => _selectedPaymentMode = null);
+                          },
+                        ),
+                      ],
                       ...availableCategories.map((cat) {
-                        final isSelected = _selectedCategoryId == cat.id;
+                        final isSelected =
+                            _selectedCategoryIds.contains(cat.id);
                         return Padding(
                           padding: const EdgeInsets.only(left: 8),
                           child: FilterChip(
@@ -234,13 +884,18 @@ class _AllTransactionsScreenState extends ConsumerState<AllTransactionsScreen> {
                             avatar: Icon(IconHelper.getIcon(cat.icon), size: 14),
                             onSelected: (selected) {
                               setState(() {
-                                _selectedCategoryId = selected ? cat.id : null;
+                                if (selected) {
+                                  _selectedCategoryIds.add(cat.id);
+                                } else {
+                                  _selectedCategoryIds.remove(cat.id);
+                                }
                               });
                             },
                           ),
                         );
                       }),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
 
@@ -250,7 +905,8 @@ class _AllTransactionsScreenState extends ConsumerState<AllTransactionsScreen> {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 7),
                       decoration: BoxDecoration(
                         color: colorScheme.primaryContainer.withAlpha(60),
                         borderRadius: BorderRadius.circular(10),
@@ -260,7 +916,8 @@ class _AllTransactionsScreenState extends ConsumerState<AllTransactionsScreen> {
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.swipe_outlined, size: 16, color: colorScheme.primary),
+                          Icon(Icons.swipe_outlined,
+                              size: 16, color: colorScheme.primary),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
@@ -293,258 +950,446 @@ class _AllTransactionsScreenState extends ConsumerState<AllTransactionsScreen> {
                   child: filtered.isEmpty
                       ? Center(
                           child: Padding(
-                            padding: const EdgeInsets.all(32),
+                            padding: const EdgeInsets.all(28),
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 Icon(
-                                  Icons.search_off_rounded,
+                                  monthScoped.isEmpty
+                                      ? Icons.event_busy_outlined
+                                      : Icons.search_off_rounded,
                                   size: 52,
-                                  color: colorScheme.onSurfaceVariant.withAlpha(120),
+                                  color: colorScheme.onSurfaceVariant
+                                      .withAlpha(120),
                                 ),
                                 const SizedBox(height: 14),
                                 Text(
-                                  'No matching transactions',
+                                  monthScoped.isEmpty && _selectedMonth != null
+                                      ? 'No transactions in ${Formatters.month(_selectedMonth!)}'
+                                      : 'No matching transactions',
+                                  textAlign: TextAlign.center,
                                   style: theme.textTheme.titleMedium?.copyWith(
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
-                                  'Try adjusting your search query or filters',
+                                  monthScoped.isEmpty && _selectedMonth != null
+                                      ? 'Switch months or clear filters to explore history'
+                                      : 'Try adjusting your search query or filters',
                                   textAlign: TextAlign.center,
                                   style: theme.textTheme.bodySmall?.copyWith(
                                     color: colorScheme.onSurfaceVariant,
                                   ),
                                 ),
                                 const SizedBox(height: 16),
-                                OutlinedButton.icon(
-                                  onPressed: () {
-                                    setState(() {
-                                      _searchController.clear();
-                                      _searchQuery = '';
-                                      _selectedType = 'all';
-                                      _selectedCategoryId = null;
-                                    });
-                                  },
-                                  icon: const Icon(Icons.clear_all, size: 16),
-                                  label: const Text('Clear Filters'),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  alignment: WrapAlignment.center,
+                                  children: [
+                                    if (monthScoped.isEmpty &&
+                                        _selectedMonth != null) ...[
+                                      OutlinedButton.icon(
+                                        onPressed: () {
+                                          setState(() => _selectedMonth = null);
+                                        },
+                                        icon: const Icon(
+                                          Icons.date_range_outlined,
+                                          size: 16,
+                                        ),
+                                        label: const Text('View All Months'),
+                                      ),
+                                      FilledButton.tonalIcon(
+                                        onPressed: () {
+                                          setState(() {
+                                            _selectedMonth = DateTime(
+                                              latestTxDate.year,
+                                              latestTxDate.month,
+                                            );
+                                          });
+                                        },
+                                        icon: const Icon(
+                                          Icons.history,
+                                          size: 16,
+                                        ),
+                                        label: Text(
+                                          'Jump to ${Formatters.month(latestTxDate)}',
+                                        ),
+                                      ),
+                                    ] else
+                                      OutlinedButton.icon(
+                                        onPressed: () => _clearSubFilters(),
+                                        icon: const Icon(
+                                          Icons.clear_all,
+                                          size: 16,
+                                        ),
+                                        label: const Text('Clear Filters'),
+                                      ),
+                                  ],
                                 ),
                               ],
                             ),
                           ),
                         )
-                      : ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                          itemCount: grouped.length,
-                          itemBuilder: (context, index) {
-                            final dateKey = grouped.keys.elementAt(index);
-                            final items = grouped[dateKey]!;
-
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                      : !groupByDate
+                          ? ListView(
+                              padding:
+                                  const EdgeInsets.fromLTRB(16, 4, 16, 16),
                               children: [
                                 Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: 8),
-                                  child: Text(
-                                    _getDateHeader(dateKey),
-                                    style: theme.textTheme.labelMedium?.copyWith(
-                                      color: colorScheme.primary,
-                                      fontWeight: FontWeight.bold,
-                                    ),
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 8),
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        _sortBy == 'highest'
+                                            ? 'Highest Amount First'
+                                            : 'Lowest Amount First',
+                                        style: theme.textTheme.labelMedium
+                                            ?.copyWith(
+                                          color: colorScheme.primary,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${filtered.length} entries',
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                          color: colorScheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                                 Card(
                                   margin: const EdgeInsets.only(bottom: 16),
                                   child: Column(
-                                    children: items.asMap().entries.map((entry) {
-                                      final itemIndex = entry.key;
-                                      final item = entry.value;
-                                      final isLast = itemIndex == items.length - 1;
-                                      final isExpense =
-                                          item.transaction.type == 'expense';
-
-                                      return Column(
-                                        children: [
-                                          Dismissible(
-                                            key: Key(item.transaction.id.toString()),
-                                            direction: DismissDirection.horizontal,
-                                            background: Container(
-                                              color: colorScheme.error,
-                                              alignment: Alignment.centerLeft,
-                                              padding: const EdgeInsets.only(left: 24),
-                                              child: const Icon(
-                                                Icons.delete,
-                                                color: Colors.white,
-                                              ),
-                                            ),
-                                            secondaryBackground: Container(
-                                              color: AppTheme.success,
-                                              alignment: Alignment.centerRight,
-                                              padding: const EdgeInsets.only(right: 24),
-                                              child: const Icon(
-                                                Icons.edit,
-                                                color: Colors.white,
-                                              ),
-                                            ),
-                                            confirmDismiss: (direction) async {
-                                              if (direction ==
-                                                  DismissDirection.startToEnd) {
-                                                // Swipe left-to-right: Delete
-                                                return await _confirmDelete(
-                                                  context,
-                                                  ref,
-                                                  item,
-                                                );
-                                              } else {
-                                                // Swipe right-to-left: Edit
-                                                Navigator.of(context).push(
-                                                  MaterialPageRoute(
-                                                    builder: (_) =>
-                                                        AddTransactionScreen(
-                                                      transactionToEdit: item,
-                                                    ),
-                                                  ),
-                                                );
-                                                return false;
-                                              }
-                                            },
-                                            onDismissed: (direction) {
-                                              if (direction ==
-                                                  DismissDirection.startToEnd) {
-                                                _deleteTransaction(
-                                                  context,
-                                                  ref,
-                                                  item,
-                                                );
-                                              }
-                                            },
-                                            child: InkWell(
-                                              onTap: () {
-                                                Navigator.of(context).push(
-                                                  MaterialPageRoute(
-                                                    builder: (_) =>
-                                                        AddTransactionScreen(
-                                                      transactionToEdit: item,
-                                                    ),
-                                                  ),
-                                                );
-                                              },
-                                              onLongPress: () async {
-                                                final confirmed =
-                                                    await _confirmDelete(
-                                                  context,
-                                                  ref,
-                                                  item,
-                                                );
-                                                if (confirmed == true &&
-                                                    context.mounted) {
-                                                  _deleteTransaction(
-                                                    context,
-                                                    ref,
-                                                    item,
-                                                  );
-                                                }
-                                              },
-                                              child: ListTile(
-                                                leading: Container(
-                                                  width: 44,
-                                                  height: 44,
-                                                  decoration: BoxDecoration(
-                                                    color: isExpense
-                                                        ? colorScheme
-                                                            .errorContainer
-                                                            .withAlpha(100)
-                                                        : AppTheme.success
-                                                            .withAlpha(30),
-                                                    borderRadius:
-                                                        BorderRadius.circular(12),
-                                                  ),
-                                                  child: Icon(
-                                                    IconHelper.getIcon(
-                                                      item.category?.icon,
-                                                    ),
-                                                    color: isExpense
-                                                        ? colorScheme.error
-                                                        : AppTheme.success,
-                                                    size: 22,
-                                                  ),
-                                                ),
-                                                title: Text(
-                                                  item.category?.name ?? 'Unknown',
-                                                  style:
-                                                      theme.textTheme.titleSmall,
-                                                ),
-                                                subtitle: Row(
-                                                  children: [
-                                                    if (item.transaction
-                                                            .receiptImagePath !=
-                                                        null) ...[
-                                                      Icon(
-                                                        Icons.receipt,
-                                                        size: 14,
-                                                        color:
-                                                            colorScheme.primary,
-                                                      ),
-                                                      const SizedBox(width: 4),
-                                                    ],
-                                                    Expanded(
-                                                      child: Text(
-                                                        item.transaction.note
-                                                                    ?.isNotEmpty ==
-                                                                true
-                                                            ? item.transaction
-                                                                .note!
-                                                            : Formatters
-                                                                .relativeDate(
-                                                                item.transaction
-                                                                    .timestamp,
-                                                              ),
-                                                        style: theme
-                                                            .textTheme.bodySmall,
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                                trailing: Text(
-                                                  '${isExpense ? '-' : '+'}${Formatters.currency(item.transaction.amount, symbol: currencySymbol)}',
-                                                  style: GoogleFonts.outfit(
-                                                    fontSize: 16,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: isExpense
-                                                        ? colorScheme.error
-                                                        : AppTheme.success,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                          if (!isLast)
-                                            Divider(
-                                              height: 1,
-                                              indent: 72,
-                                              endIndent: 16,
-                                              color: colorScheme.outlineVariant
-                                                  .withAlpha(50),
-                                            ),
-                                        ],
+                                    children:
+                                        filtered.asMap().entries.map((entry) {
+                                      return _buildTransactionItem(
+                                        context,
+                                        ref,
+                                        entry.value,
+                                        entry.key == filtered.length - 1,
+                                        currencySymbol,
                                       );
                                     }).toList(),
                                   ),
                                 ),
                               ],
-                            );
-                          },
-                        ),
+                            )
+                          : ListView.builder(
+                              padding:
+                                  const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                              itemCount: grouped.length,
+                              itemBuilder: (context, index) {
+                                final dateKey = grouped.keys.elementAt(index);
+                                final items = grouped[dateKey]!;
+                                double dailyConsumptionSpend = 0;
+                                for (final it in items) {
+                                  if (TransactionClassifier
+                                      .isConsumptionExpense(
+                                    it.transaction,
+                                    it.category,
+                                  )) {
+                                    dailyConsumptionSpend +=
+                                        it.transaction.amount;
+                                  }
+                                }
+
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 8),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Text(
+                                            _getDateHeader(dateKey),
+                                            style: theme.textTheme.labelMedium
+                                                ?.copyWith(
+                                              color: colorScheme.primary,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                          if (dailyConsumptionSpend > 0)
+                                            Text(
+                                              'Spent -${Formatters.currency(dailyConsumptionSpend, symbol: currencySymbol)}',
+                                              style: theme.textTheme.labelSmall
+                                                  ?.copyWith(
+                                                color: colorScheme
+                                                    .onSurfaceVariant,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                    Card(
+                                      margin: const EdgeInsets.only(bottom: 16),
+                                      child: Column(
+                                        children:
+                                            items.asMap().entries.map((entry) {
+                                          return _buildTransactionItem(
+                                            context,
+                                            ref,
+                                            entry.value,
+                                            entry.key == items.length - 1,
+                                            currencySymbol,
+                                          );
+                                        }).toList(),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
+                            ),
                 ),
               ],
             ),
           );
         },
       ),
+    );
+  }
+
+  Widget _verticalMetricDivider(ColorScheme colorScheme) {
+    return Container(
+      width: 1,
+      height: 24,
+      color: colorScheme.outlineVariant.withAlpha(65),
+    );
+  }
+
+  Widget _buildSummaryMetric(
+    BuildContext context, {
+    required String label,
+    required String value,
+    required Color valueColor,
+  }) {
+    final theme = Theme.of(context);
+    return Expanded(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontSize: 10.5,
+            ),
+          ),
+          const SizedBox(height: 2),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              style: GoogleFonts.outfit(
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+                color: valueColor,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTransactionItem(
+    BuildContext context,
+    WidgetRef ref,
+    TransactionWithCategory item,
+    bool isLast,
+    String currencySymbol,
+  ) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final tx = item.transaction;
+    final cat = item.category;
+    final isIncome = tx.type == 'income';
+    final isTransfer = TransactionClassifier.isTransfer(tx);
+    final isCapital = TransactionClassifier.isCapitalAllocation(tx, cat);
+    final badgeLabel = TransactionClassifier.nonExpenseBadgeLabel(tx, cat);
+
+    final Color accentColor;
+    final Color bgTint;
+    if (isIncome) {
+      accentColor = AppTheme.success;
+      bgTint = AppTheme.success.withAlpha(30);
+    } else if (isTransfer) {
+      accentColor = colorScheme.primary;
+      bgTint = colorScheme.primaryContainer.withAlpha(75);
+    } else if (isCapital) {
+      accentColor = AppTheme.chakraBlue;
+      bgTint = AppTheme.chakraBlue.withAlpha(32);
+    } else {
+      accentColor = colorScheme.error;
+      bgTint = colorScheme.errorContainer.withAlpha(100);
+    }
+
+    return Column(
+      children: [
+        Dismissible(
+          key: Key(tx.id.toString()),
+          direction: DismissDirection.horizontal,
+          background: Container(
+            color: colorScheme.error,
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.only(left: 24),
+            child: const Icon(
+              Icons.delete,
+              color: Colors.white,
+            ),
+          ),
+          secondaryBackground: Container(
+            color: AppTheme.success,
+            alignment: Alignment.centerRight,
+            padding: const EdgeInsets.only(right: 24),
+            child: const Icon(
+              Icons.edit,
+              color: Colors.white,
+            ),
+          ),
+          confirmDismiss: (direction) async {
+            if (direction == DismissDirection.startToEnd) {
+              // Swipe left-to-right: Delete
+              return await _confirmDelete(context, ref, item);
+            } else {
+              // Swipe right-to-left: Edit
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => AddTransactionScreen(transactionToEdit: item),
+                ),
+              );
+              return false;
+            }
+          },
+          onDismissed: (direction) {
+            if (direction == DismissDirection.startToEnd) {
+              _deleteTransaction(context, ref, item);
+            }
+          },
+          child: InkWell(
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => AddTransactionScreen(transactionToEdit: item),
+                ),
+              );
+            },
+            onLongPress: () async {
+              final confirmed = await _confirmDelete(context, ref, item);
+              if (confirmed == true && context.mounted) {
+                _deleteTransaction(context, ref, item);
+              }
+            },
+            child: ListTile(
+              leading: Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: bgTint,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  IconHelper.getIcon(cat?.icon),
+                  color: accentColor,
+                  size: 22,
+                ),
+              ),
+              title: Wrap(
+                spacing: 6,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    cat?.name ?? 'Unknown',
+                    style: theme.textTheme.titleSmall,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (badgeLabel != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: accentColor.withAlpha(28),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: accentColor.withAlpha(75),
+                        ),
+                      ),
+                      child: Text(
+                        badgeLabel,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: accentColor,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              subtitle: Row(
+                children: [
+                  if (tx.receiptImagePath != null) ...[
+                    Icon(
+                      Icons.receipt,
+                      size: 14,
+                      color: colorScheme.primary,
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                  if (tx.isRecurring) ...[
+                    Icon(
+                      Icons.repeat,
+                      size: 13,
+                      color: colorScheme.primary,
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                  Expanded(
+                    child: Text(
+                      tx.note?.isNotEmpty == true
+                          ? tx.note!
+                          : Formatters.relativeDate(tx.timestamp),
+                      style: theme.textTheme.bodySmall,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+              trailing: Text(
+                '${isIncome ? '+' : '-'}${Formatters.currency(tx.amount, symbol: currencySymbol)}',
+                style: GoogleFonts.outfit(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: accentColor,
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (!isLast)
+          Divider(
+            height: 1,
+            indent: 72,
+            endIndent: 16,
+            color: colorScheme.outlineVariant.withAlpha(50),
+          ),
+      ],
     );
   }
 

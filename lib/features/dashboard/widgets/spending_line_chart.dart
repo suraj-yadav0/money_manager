@@ -6,6 +6,7 @@ import 'package:drift/drift.dart' hide Column;
 
 import '../../../core/providers/app_state_provider.dart';
 import '../../../core/utils/formatters.dart';
+import '../../transactions/services/transaction_classifier.dart';
 import '../providers/dashboard_providers.dart';
 import 'chart_drilldown_sheet.dart';
 
@@ -404,6 +405,11 @@ class _SpendingLineChartState extends ConsumerState<SpendingLineChart> {
     for (final row in allTransactions) {
       final t = row.readTable(db.transactions);
       final c = row.readTableOrNull(db.categories);
+
+      if (widget.transactionType == 'expense' &&
+          TransactionClassifier.isExcludedFromExpenses(t, c)) {
+        continue;
+      }
 
       final date = DateTime(
         t.timestamp.year,

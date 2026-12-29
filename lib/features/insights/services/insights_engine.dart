@@ -4,6 +4,7 @@ import '../../../core/database/database.dart';
 import '../../../core/providers/app_state_provider.dart';
 import '../../../core/utils/constants.dart';
 import '../../../core/utils/formatters.dart';
+import '../../transactions/services/transaction_classifier.dart';
 
 /// Types of insights
 enum InsightType {
@@ -73,46 +74,43 @@ class InsightsEngine {
     final categories = await db.select(db.categories).get();
     final categoryMap = {for (var c in categories) c.id: c};
 
-    // Calculate metrics
+    // Calculate metrics separating consumption spending from capital allocations
     final expenses = transactions.where((t) => t.type == 'expense').toList();
     final totalExpenses = expenses.fold<double>(0, (sum, t) => sum + t.amount);
+    final consumptionTxList = expenses
+        .where(
+          (t) => TransactionClassifier.isConsumptionExpense(
+            t,
+            categoryMap[t.categoryId],
+          ),
+        )
+        .toList();
+    final consumptionExpenses = consumptionTxList.fold<double>(
+      0,
+      (sum, t) => sum + t.amount,
+    );
 
-    double consumptionExpenses = 0;
-    for (final t in expenses) {
-      final cat = categoryMap[t.categoryId];
-      final catName = (cat?.name ?? '').toLowerCase();
-      final catIcon = (cat?.icon ?? '').toLowerCase();
-      final isCapital = t.goalId != null ||
-          catName == 'investments' ||
-          catName == 'investment' ||
-          catName == 'savings' ||
-          catIcon == 'show_chart' ||
-          catIcon == 'trending_up' ||
-          catIcon == 'savings';
-
-      if (!isCapital) {
-        consumptionExpenses += t.amount;
-      }
-    }
-
-    // 1. Spending Spike Detection
-    final spikeInsight = _checkSpendingSpike(expenses);
+    // 1. Spending Spike Detection (consumption only)
+    final spikeInsight = _checkSpendingSpike(consumptionTxList);
     if (spikeInsight != null) insights.add(spikeInsight);
 
-    // 2. Category Dominance
+    // 2. Category Dominance (consumption only)
     final dominanceInsight = _checkCategoryDominance(
-      expenses,
+      consumptionTxList,
       categoryMap,
-      totalExpenses,
+      consumptionExpenses,
     );
     if (dominanceInsight != null) insights.add(dominanceInsight);
 
-    // 3. Budget Progress
-    final budgetInsight = _checkBudgetProgress(totalExpenses, monthlyIncome);
+    // 3. Budget Progress (consumption only)
+    final budgetInsight = _checkBudgetProgress(
+      consumptionExpenses,
+      monthlyIncome,
+    );
     if (budgetInsight != null) insights.add(budgetInsight);
 
-    // 4. Weekend Spending Pattern
-    final weekendInsight = _checkWeekendSpending(expenses);
+    // 4. Weekend Spending Pattern (consumption only)
+    final weekendInsight = _checkWeekendSpending(consumptionTxList);
     if (weekendInsight != null) insights.add(weekendInsight);
 
     // 5. Forecast Warning
