@@ -9,6 +9,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/providers/app_state_provider.dart';
 import '../../../core/providers/auth_providers.dart';
 import '../../../core/presentation/glass_widgets.dart';
+import '../../../core/presentation/swipe_action_row.dart';
 import '../../transactions/screens/add_transaction_screen.dart';
 import '../../transactions/services/transaction_classifier.dart';
 import '../providers/dashboard_providers.dart';
@@ -59,8 +60,13 @@ class RecentTransactions extends ConsumerWidget {
           );
         }
 
+        final rowSurfaceColor = Theme.of(context).cardTheme.color ??
+            (isDark ? AppTheme.bgSurfaceDark : AppTheme.bgSurfaceLight);
+        final colorScheme = Theme.of(context).colorScheme;
+
         return GlassContainer(
           padding: EdgeInsets.zero,
+          clipContent: true,
           child: Column(
             children: transactions.asMap().entries.map((entry) {
               final index = entry.key;
@@ -75,45 +81,38 @@ class RecentTransactions extends ConsumerWidget {
               final catColor = isIncome
                   ? AppTheme.success
                   : isTransfer
-                      ? Theme.of(context).colorScheme.primary
+                      ? colorScheme.primary
                       : isCapital
                           ? AppTheme.chakraBlue
                           : AppTheme.danger;
 
               return Column(
                 children: [
-                  Dismissible(
-                    key: Key(tx.id.toString()),
-                    direction: DismissDirection.horizontal,
-                    background: Container(
-                      color: AppTheme.danger,
-                      alignment: Alignment.centerLeft,
-                      padding: const EdgeInsets.only(left: 20),
-                      child: const Icon(Icons.delete_outline, color: Colors.white),
+                  SwipeActionRow(
+                    key: ValueKey('recent_tx_${tx.id}'),
+                    surfaceColor: rowSurfaceColor,
+                    startAction: SwipeActionConfig(
+                      icon: Icons.delete_outline_rounded,
+                      label: 'Delete',
+                      color: colorScheme.error,
+                      dismissOnConfirm: true,
+                      confirmAction: () => _showDeleteConfirmation(context),
+                      onTriggered: () => _deleteTransaction(context, ref, item),
                     ),
-                    secondaryBackground: Container(
-                      color: Theme.of(context).colorScheme.primary,
-                      alignment: Alignment.centerRight,
-                      padding: const EdgeInsets.only(right: 20),
-                      child: const Icon(Icons.edit_outlined, color: Colors.white),
-                    ),
-                    confirmDismiss: (direction) async {
-                      if (direction == DismissDirection.startToEnd) {
-                        return await _showDeleteConfirmation(context);
-                      } else {
+                    endAction: SwipeActionConfig(
+                      icon: Icons.edit_outlined,
+                      label: 'Edit',
+                      color: colorScheme.primary,
+                      onTriggered: () {
+                        if (!context.mounted) return;
                         Navigator.of(context).push(
                           MaterialPageRoute(
-                            builder: (_) => AddTransactionScreen(transactionToEdit: item),
+                            builder: (_) =>
+                                AddTransactionScreen(transactionToEdit: item),
                           ),
                         );
-                        return false;
-                      }
-                    },
-                    onDismissed: (direction) {
-                      if (direction == DismissDirection.startToEnd) {
-                        _deleteTransaction(context, ref, item);
-                      }
-                    },
+                      },
+                    ),
                     child: InkWell(
                       onTap: () {
                         Navigator.of(context).push(

@@ -14,6 +14,7 @@ class GlassContainer extends StatelessWidget {
   final Color? color;
   final List<Color>? gradientColors;
   final Border? border;
+  final bool clipContent;
 
   const GlassContainer({
     super.key,
@@ -26,6 +27,7 @@ class GlassContainer extends StatelessWidget {
     this.color,
     this.gradientColors,
     this.border,
+    this.clipContent = false,
     double? blur, // deprecated parameter kept for API compatibility
     double? opacity, // deprecated parameter kept for API compatibility
   });
@@ -37,6 +39,47 @@ class GlassContainer extends StatelessWidget {
     final defaultBg = theme.cardTheme.color ??
         (isDark ? AppTheme.bgSurfaceDark : AppTheme.bgSurfaceLight);
     final defaultBorder = isDark ? const Color(0x1AFFFFFF) : AppTheme.borderLight;
+    final effectiveRadius = BorderRadius.circular(borderRadius);
+    final effectiveBorder = border ?? Border.all(color: defaultBorder, width: 0.8);
+    final effectiveBg = color ?? (gradientColors == null ? defaultBg : null);
+    final effectiveGradient = gradientColors != null
+        ? LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: gradientColors!,
+          )
+        : null;
+    final shadows = [
+      BoxShadow(
+        color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.03),
+        blurRadius: 10,
+        offset: const Offset(0, 2),
+      ),
+    ];
+
+    if (clipContent) {
+      return Container(
+        width: width,
+        height: height,
+        margin: margin,
+        decoration: BoxDecoration(
+          color: effectiveBg,
+          borderRadius: effectiveRadius,
+          gradient: effectiveGradient,
+          boxShadow: shadows,
+        ),
+        foregroundDecoration: BoxDecoration(
+          borderRadius: effectiveRadius,
+          border: effectiveBorder,
+        ),
+        child: ClipRRect(
+          borderRadius: effectiveRadius,
+          child: padding == EdgeInsets.zero
+              ? child
+              : Padding(padding: padding, child: child),
+        ),
+      );
+    }
 
     return Container(
       width: width,
@@ -44,23 +87,11 @@ class GlassContainer extends StatelessWidget {
       margin: margin,
       padding: padding,
       decoration: BoxDecoration(
-        color: color ?? (gradientColors == null ? defaultBg : null),
-        borderRadius: BorderRadius.circular(borderRadius),
-        border: border ?? Border.all(color: defaultBorder, width: 0.8),
-        gradient: gradientColors != null
-            ? LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: gradientColors!,
-              )
-            : null,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: effectiveBg,
+        borderRadius: effectiveRadius,
+        border: effectiveBorder,
+        gradient: effectiveGradient,
+        boxShadow: shadows,
       ),
       child: child,
     );

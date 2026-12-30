@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/presentation/glass_widgets.dart';
+import '../../../core/presentation/swipe_action_row.dart';
 import '../../../core/database/database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
@@ -432,125 +433,114 @@ class _GoalDetailsSheet extends ConsumerWidget {
                         );
                       }
 
+                      final rowSurfaceColor = Color.alphaBlend(
+                        colorScheme.surfaceContainerHighest.withAlpha(65),
+                        colorScheme.surface,
+                      );
+
                       return Column(
                         children: contributions.map((c) {
-                          return Dismissible(
-                            key: Key('contribution_${c.id}'),
-                            background: Container(
-                              alignment: Alignment.centerLeft,
-                              padding: const EdgeInsets.only(left: 20),
-                              decoration: BoxDecoration(
-                                color: colorScheme.primaryContainer,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Icon(
-                                Icons.edit,
-                                color: colorScheme.primary,
-                              ),
-                            ),
-                            secondaryBackground: Container(
-                              alignment: Alignment.centerRight,
-                              padding: const EdgeInsets.only(right: 20),
-                              decoration: BoxDecoration(
-                                color: colorScheme.errorContainer,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Icon(
-                                Icons.delete,
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: SwipeActionRow(
+                              key: ValueKey('contribution_${c.id}'),
+                              borderRadius: BorderRadius.circular(14),
+                              surfaceColor: rowSurfaceColor,
+                              startAction: SwipeActionConfig(
+                                icon: Icons.delete_outline_rounded,
+                                label: 'Delete',
                                 color: colorScheme.error,
-                              ),
-                            ),
-                            confirmDismiss: (direction) async {
-                              if (direction == DismissDirection.endToStart) {
-                                // Delete - show confirmation
-                                return await showDialog<bool>(
-                                      context: context,
-                                      builder: (ctx) => AlertDialog(
-                                        title: const Text(
-                                          'Delete Contribution?',
-                                        ),
-                                        content: Text(
-                                          'Delete ${Formatters.currency(c.amount)} contribution?',
-                                        ),
-                                        actions: [
-                                          TextButton(
-                                            onPressed: () =>
-                                                Navigator.pop(ctx, false),
-                                            child: const Text('Cancel'),
-                                          ),
-                                          FilledButton(
-                                            onPressed: () =>
-                                                Navigator.pop(ctx, true),
-                                            style: FilledButton.styleFrom(
-                                              backgroundColor:
-                                                  colorScheme.error,
-                                            ),
-                                            child: const Text('Delete'),
-                                          ),
-                                        ],
-                                      ),
-                                    ) ??
-                                    false;
-                              } else {
-                                // Edit - show edit dialog
-                                await _showEditContributionDialog(
-                                  context,
-                                  ref,
-                                  c,
-                                  goal,
-                                );
-                                return false; // Don't dismiss
-                              }
-                            },
-                            onDismissed: (direction) async {
-                              if (direction == DismissDirection.endToStart) {
-                                final goalService = ref.read(
-                                  goalServiceProvider,
-                                );
-                                await goalService.deleteContribution(c);
-                                ref.invalidate(
-                                  goalContributionsProvider(goal.id),
-                                );
-                                ref.invalidate(activeGoalsProvider);
-                                ref.invalidate(activeGoalProvider);
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('Contribution deleted'),
+                                dismissOnConfirm: true,
+                                confirmAction: () => showDialog<bool>(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    title: const Text('Delete Contribution?'),
+                                    content: Text(
+                                      'Delete ${Formatters.currency(c.amount)} contribution?',
                                     ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, false),
+                                        child: const Text('Cancel'),
+                                      ),
+                                      FilledButton(
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, true),
+                                        style: FilledButton.styleFrom(
+                                          backgroundColor: colorScheme.error,
+                                        ),
+                                        child: const Text('Delete'),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                onTriggered: () async {
+                                  final goalService = ref.read(
+                                    goalServiceProvider,
                                   );
-                                }
-                              }
-                            },
-                            child: ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              leading: Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: AppTheme.success.withAlpha(30),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: const Icon(
-                                  Icons.add,
-                                  color: AppTheme.success,
-                                  size: 20,
-                                ),
+                                  await goalService.deleteContribution(c);
+                                  ref.invalidate(
+                                    goalContributionsProvider(goal.id),
+                                  );
+                                  ref.invalidate(activeGoalsProvider);
+                                  ref.invalidate(activeGoalProvider);
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('Contribution deleted'),
+                                      ),
+                                    );
+                                  }
+                                },
                               ),
-                              title: Text(
-                                '+${Formatters.currency(c.amount)}',
-                                style: GoogleFonts.outfit(
-                                  fontWeight: FontWeight.w600,
-                                  color: AppTheme.success,
+                              endAction: SwipeActionConfig(
+                                icon: Icons.edit_outlined,
+                                label: 'Edit',
+                                color: colorScheme.primary,
+                                onTriggered: () {
+                                  if (!context.mounted) return;
+                                  _showEditContributionDialog(
+                                    context,
+                                    ref,
+                                    c,
+                                    goal,
+                                  );
+                                },
+                              ),
+                              child: ListTile(
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 2,
                                 ),
-                              ),
-                              subtitle: Text(
-                                c.note ?? Formatters.dateTime(c.createdAt),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              trailing: Text(
-                                Formatters.relativeDate(c.createdAt),
-                                style: theme.textTheme.bodySmall,
+                                leading: Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.success.withAlpha(30),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: const Icon(
+                                    Icons.add,
+                                    color: AppTheme.success,
+                                    size: 20,
+                                  ),
+                                ),
+                                title: Text(
+                                  '+${Formatters.currency(c.amount)}',
+                                  style: GoogleFonts.outfit(
+                                    fontWeight: FontWeight.w600,
+                                    color: AppTheme.success,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  c.note ?? Formatters.dateTime(c.createdAt),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                trailing: Text(
+                                  Formatters.relativeDate(c.createdAt),
+                                  style: theme.textTheme.bodySmall,
+                                ),
                               ),
                             ),
                           );

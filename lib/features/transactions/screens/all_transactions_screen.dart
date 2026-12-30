@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/presentation/glass_widgets.dart';
+import '../../../core/presentation/swipe_action_row.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/icon_helper.dart';
 
@@ -930,11 +931,15 @@ class _AllTransactionsScreenState extends ConsumerState<AllTransactionsScreen> {
                             ),
                           ),
                           InkWell(
+                            borderRadius: BorderRadius.circular(12),
                             onTap: () => setState(() => _hideGestureTip = true),
-                            child: Icon(
-                              Icons.close,
-                              size: 15,
-                              color: colorScheme.onSurfaceVariant,
+                            child: Padding(
+                              padding: const EdgeInsets.all(6),
+                              child: Icon(
+                                Icons.close,
+                                size: 15,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
                             ),
                           ),
                         ],
@@ -1065,6 +1070,7 @@ class _AllTransactionsScreenState extends ConsumerState<AllTransactionsScreen> {
                                   ),
                                 ),
                                 Card(
+                                  clipBehavior: Clip.antiAlias,
                                   margin: const EdgeInsets.only(bottom: 16),
                                   child: Column(
                                     children:
@@ -1132,6 +1138,7 @@ class _AllTransactionsScreenState extends ConsumerState<AllTransactionsScreen> {
                                       ),
                                     ),
                                     Card(
+                                      clipBehavior: Clip.antiAlias,
                                       margin: const EdgeInsets.only(bottom: 16),
                                       child: Column(
                                         children:
@@ -1236,48 +1243,34 @@ class _AllTransactionsScreenState extends ConsumerState<AllTransactionsScreen> {
       bgTint = colorScheme.errorContainer.withAlpha(100);
     }
 
+    final rowSurfaceColor = theme.cardTheme.color ?? colorScheme.surface;
+
     return Column(
       children: [
-        Dismissible(
-          key: Key(tx.id.toString()),
-          direction: DismissDirection.horizontal,
-          background: Container(
+        SwipeActionRow(
+          key: ValueKey('all_tx_${tx.id}'),
+          surfaceColor: rowSurfaceColor,
+          startAction: SwipeActionConfig(
+            icon: Icons.delete_outline_rounded,
+            label: 'Delete',
             color: colorScheme.error,
-            alignment: Alignment.centerLeft,
-            padding: const EdgeInsets.only(left: 24),
-            child: const Icon(
-              Icons.delete,
-              color: Colors.white,
-            ),
+            dismissOnConfirm: true,
+            confirmAction: () => _confirmDelete(context, ref, item),
+            onTriggered: () => _deleteTransaction(context, ref, item),
           ),
-          secondaryBackground: Container(
-            color: AppTheme.success,
-            alignment: Alignment.centerRight,
-            padding: const EdgeInsets.only(right: 24),
-            child: const Icon(
-              Icons.edit,
-              color: Colors.white,
-            ),
-          ),
-          confirmDismiss: (direction) async {
-            if (direction == DismissDirection.startToEnd) {
-              // Swipe left-to-right: Delete
-              return await _confirmDelete(context, ref, item);
-            } else {
-              // Swipe right-to-left: Edit
+          endAction: SwipeActionConfig(
+            icon: Icons.edit_outlined,
+            label: 'Edit',
+            color: colorScheme.primary,
+            onTriggered: () {
+              if (!context.mounted) return;
               Navigator.of(context).push(
                 MaterialPageRoute(
                   builder: (_) => AddTransactionScreen(transactionToEdit: item),
                 ),
               );
-              return false;
-            }
-          },
-          onDismissed: (direction) {
-            if (direction == DismissDirection.startToEnd) {
-              _deleteTransaction(context, ref, item);
-            }
-          },
+            },
+          ),
           child: InkWell(
             onTap: () {
               Navigator.of(context).push(

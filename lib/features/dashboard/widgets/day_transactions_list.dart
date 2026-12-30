@@ -8,6 +8,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/providers/app_state_provider.dart';
 import '../../../core/providers/auth_providers.dart';
+import '../../../core/presentation/swipe_action_row.dart';
 import '../../transactions/screens/add_transaction_screen.dart';
 import '../providers/dashboard_providers.dart';
 import '../providers/calendar_providers.dart';
@@ -127,51 +128,38 @@ class DayTransactionsList extends ConsumerWidget {
                   final item = transactions[index];
                   final isExpense = item.transaction.type == 'expense';
 
-                  return Dismissible(
-                    key: Key('calendar_tx_${item.transaction.id}'),
-                    direction: DismissDirection.horizontal,
-                    background: Container(
-                      margin: const EdgeInsets.symmetric(vertical: 4),
-                      decoration: BoxDecoration(
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: SwipeActionRow(
+                      key: ValueKey('calendar_tx_${item.transaction.id}'),
+                      borderRadius: BorderRadius.circular(18),
+                      wrapForegroundInSurface: false,
+                      startAction: SwipeActionConfig(
+                        icon: Icons.delete_outline_rounded,
+                        label: 'Delete',
                         color: colorScheme.error,
-                        borderRadius: BorderRadius.circular(12),
+                        dismissOnConfirm: true,
+                        confirmAction: () => _showDeleteConfirmation(context),
+                        onTriggered: () => _deleteTransaction(context, ref, item),
                       ),
-                      alignment: Alignment.centerLeft,
-                      padding: const EdgeInsets.only(left: 24),
-                      child: const Icon(Icons.delete, color: Colors.white),
-                    ),
-                    secondaryBackground: Container(
-                      margin: const EdgeInsets.symmetric(vertical: 4),
-                      decoration: BoxDecoration(
-                        color: AppTheme.success,
-                        borderRadius: BorderRadius.circular(12),
+                      endAction: SwipeActionConfig(
+                        icon: Icons.edit_outlined,
+                        label: 'Edit',
+                        color: colorScheme.primary,
+                        onTriggered: () {
+                          if (!context.mounted) return;
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  AddTransactionScreen(transactionToEdit: item),
+                            ),
+                          );
+                        },
                       ),
-                      alignment: Alignment.centerRight,
-                      padding: const EdgeInsets.only(right: 24),
-                      child: const Icon(Icons.edit, color: Colors.white),
-                    ),
-                    confirmDismiss: (direction) async {
-                      if (direction == DismissDirection.startToEnd) {
-                        return await _showDeleteConfirmation(context);
-                      } else {
-                        // Edit action
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                AddTransactionScreen(transactionToEdit: item),
-                          ),
-                        );
-                        return false;
-                      }
-                    },
-                    onDismissed: (direction) {
-                      if (direction == DismissDirection.startToEnd) {
-                        _deleteTransaction(context, ref, item);
-                      }
-                    },
-                    child: Card(
-                      margin: const EdgeInsets.symmetric(vertical: 4),
-                      child: InkWell(
+                      child: Card(
+                        margin: EdgeInsets.zero,
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
                         onTap: () {
                           Navigator.of(context).push(
                             MaterialPageRoute(
@@ -256,7 +244,8 @@ class DayTransactionsList extends ConsumerWidget {
                         ),
                       ),
                     ),
-                  );
+                  ),
+                );
                 },
               ),
             ),
