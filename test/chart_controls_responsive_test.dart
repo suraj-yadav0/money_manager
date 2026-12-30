@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:money_manager/core/providers/app_state_provider.dart';
+import 'package:money_manager/features/dashboard/providers/analytics_providers.dart';
 import 'package:money_manager/features/dashboard/widgets/analytics_card.dart';
 import 'package:money_manager/features/dashboard/providers/chart_type_provider.dart';
 import 'package:money_manager/features/dashboard/providers/dashboard_providers.dart';
@@ -8,6 +11,8 @@ import 'package:money_manager/features/dashboard/screens/dashboard_screen.dart';
 import 'package:money_manager/features/sms/providers/sms_providers.dart';
 
 void main() {
+  GoogleFonts.config.allowRuntimeFetching = false;
+
   testWidgets('AnalyticsCard renders responsively without overflow across screen sizes and text scales',
       (tester) async {
     const screenWidths = [280.0, 320.0, 360.0, 390.0, 412.0, 600.0, 900.0];
@@ -21,6 +26,7 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              userSettingsProvider.overrideWith((ref) => Stream.value(null)),
               dashboardStatsProvider.overrideWith(
                 (ref) => Stream.value(DashboardStats.empty()),
               ),
@@ -51,6 +57,8 @@ void main() {
         expect(find.byIcon(Icons.pie_chart_outline_rounded), findsOneWidget);
         expect(find.byIcon(Icons.bar_chart_rounded), findsOneWidget);
         expect(find.byIcon(Icons.show_chart_rounded), findsOneWidget);
+        expect(find.byIcon(Icons.stacked_bar_chart_rounded), findsOneWidget);
+        expect(find.byIcon(Icons.calendar_view_week_rounded), findsOneWidget);
 
         expect(tester.takeException(), isNull);
       }
@@ -59,11 +67,36 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
   });
 
-  testWidgets('AnalyticsCard controls switch states seamlessly', (tester) async {
+  testWidgets('AnalyticsCard controls switch all 5 chart modes seamlessly', (tester) async {
+    final emptyCashflow = const CashflowSeriesSummary(
+      points: [],
+      avgIncome: 0,
+      avgSpend: 0,
+      avgCapital: 0,
+      momSpendDeltaPct: null,
+      avgSavingsRatePct: 0,
+    );
+    final emptyWeekday = const WeekdayVelocityStats(
+      buckets: [],
+      transactionType: 'expense',
+      totalAmount: 0,
+      weekdayAvg: 0,
+      weekendAvg: 0,
+      peakBucket: null,
+      weekendToWeekdayRatio: null,
+    );
+
     final container = ProviderContainer(
       overrides: [
+        userSettingsProvider.overrideWith((ref) => Stream.value(null)),
         dashboardStatsProvider.overrideWith(
           (ref) => Stream.value(DashboardStats.empty()),
+        ),
+        monthlyCashflowProvider.overrideWith(
+          (ref) => Stream.value(emptyCashflow),
+        ),
+        weekdayVelocityProvider.overrideWith(
+          (ref) => Stream.value(emptyWeekday),
         ),
       ],
     );
@@ -99,6 +132,16 @@ void main() {
     await tester.pump();
     expect(container.read(dashboardChartTypeProvider), DashboardChartType.bar);
 
+    // Switch to Cashflow
+    await tester.tap(find.byIcon(Icons.stacked_bar_chart_rounded));
+    await tester.pump();
+    expect(container.read(dashboardChartTypeProvider), DashboardChartType.cashflow);
+
+    // Switch to Weekday Velocity
+    await tester.tap(find.byIcon(Icons.calendar_view_week_rounded));
+    await tester.pump();
+    expect(container.read(dashboardChartTypeProvider), DashboardChartType.weekday);
+
     // Switch to Line/Trend
     await tester.tap(find.byIcon(Icons.show_chart_rounded));
     await tester.pump();
@@ -124,6 +167,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            userSettingsProvider.overrideWith((ref) => Stream.value(null)),
             dashboardStatsProvider.overrideWith(
               (ref) => Stream.value(DashboardStats.empty()),
             ),

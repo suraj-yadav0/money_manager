@@ -72,7 +72,7 @@ class NetWorthScreen extends ConsumerWidget {
               // Breakdown Stats
               netWorthAsync.when(
                 loading: () => const SizedBox.shrink(),
-                error: (_, __) => const SizedBox.shrink(),
+                error: (_, _) => const SizedBox.shrink(),
                 data: (data) =>
                     _BreakdownRow(data: data, currencySymbol: currencySymbol),
               ),
@@ -752,7 +752,8 @@ class _NetWorthChart extends StatelessWidget {
 
     final maxY = spots.map((s) => s.y).reduce((a, b) => a > b ? a : b);
     final minY = spots.map((s) => s.y).reduce((a, b) => a < b ? a : b);
-    final padding = (maxY - minY) * 0.15;
+    final spanY = (maxY - minY).abs();
+    final padding = spanY > 0 ? spanY * 0.15 : (maxY.abs() > 0 ? maxY.abs() * 0.15 : 100.0);
 
     return Card(
       child: Padding(
@@ -764,7 +765,7 @@ class _NetWorthChart extends StatelessWidget {
               gridData: FlGridData(
                 show: true,
                 drawVerticalLine: false,
-                horizontalInterval: _calculateInterval(maxY - minY),
+                horizontalInterval: _calculateInterval(spanY > 0 ? spanY : padding * 2),
                 getDrawingHorizontalLine: (value) =>
                     FlLine(color: gridColor, strokeWidth: 1),
               ),
@@ -772,11 +773,11 @@ class _NetWorthChart extends StatelessWidget {
                 leftTitles: AxisTitles(
                   sideTitles: SideTitles(
                     showTitles: true,
-                    reservedSize: 52,
+                    reservedSize: 56,
                     getTitlesWidget: (value, meta) => Padding(
                       padding: const EdgeInsets.only(right: 6),
                       child: Text(
-                        _formatShortCurrency(value),
+                        _formatShortCurrency(value, currencySymbol),
                         style: GoogleFonts.inter(
                           fontSize: 10,
                           color: labelColor,
@@ -816,7 +817,7 @@ class _NetWorthChart extends StatelessWidget {
               ),
               borderData: FlBorderData(show: false),
               minX: 0,
-              maxX: (months.length - 1).toDouble(),
+              maxX: (months.length > 1 ? months.length - 1 : 1).toDouble(),
               minY: minY - padding,
               maxY: maxY + padding,
               lineBarsData: [
@@ -901,10 +902,14 @@ class _NetWorthChart extends StatelessWidget {
     return (count / 6).ceilToDouble();
   }
 
-  String _formatShortCurrency(double value) {
-    if (value.abs() >= 100000) return '${(value / 100000).toStringAsFixed(1)}L';
-    if (value.abs() >= 1000) return '${(value / 1000).toStringAsFixed(1)}K';
-    return value.toStringAsFixed(0);
+  String _formatShortCurrency(double value, String symbol) {
+    if (value.abs() >= 100000) {
+      return '$symbol${(value / 100000).toStringAsFixed(1)}L';
+    }
+    if (value.abs() >= 1000) {
+      return '$symbol${(value / 1000).toStringAsFixed(1)}K';
+    }
+    return '$symbol${value.toStringAsFixed(0)}';
   }
 
   String _shortMonth(DateTime m) {

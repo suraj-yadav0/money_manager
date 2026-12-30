@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Available chart types for the dashboard
-enum DashboardChartType { pie, bar, line }
+enum DashboardChartType { pie, bar, line, cashflow, weekday }
 
 extension DashboardChartTypeExtension on DashboardChartType {
   String get label {
@@ -13,6 +13,10 @@ extension DashboardChartTypeExtension on DashboardChartType {
         return 'Bar';
       case DashboardChartType.line:
         return 'Trend';
+      case DashboardChartType.cashflow:
+        return 'Flow';
+      case DashboardChartType.weekday:
+        return 'Weekdays';
     }
   }
 
@@ -24,6 +28,10 @@ extension DashboardChartTypeExtension on DashboardChartType {
         return Icons.bar_chart_rounded;
       case DashboardChartType.line:
         return Icons.show_chart_rounded;
+      case DashboardChartType.cashflow:
+        return Icons.stacked_bar_chart_rounded;
+      case DashboardChartType.weekday:
+        return Icons.calendar_view_week_rounded;
     }
   }
 
@@ -32,9 +40,13 @@ extension DashboardChartTypeExtension on DashboardChartType {
       case DashboardChartType.pie:
         return 'Category breakdown';
       case DashboardChartType.bar:
-        return 'Spending by category';
+        return 'Category ranking & benchmark';
       case DashboardChartType.line:
-        return 'Daily spending trend';
+        return 'Daily & cumulative trend';
+      case DashboardChartType.cashflow:
+        return '6-month cashflow vs savings';
+      case DashboardChartType.weekday:
+        return 'Day-of-week spending velocity';
     }
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -5,12 +7,13 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:drift/drift.dart' hide Column;
 
 import '../../../core/providers/app_state_provider.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../../transactions/services/transaction_classifier.dart';
 import '../providers/dashboard_providers.dart';
 import 'chart_drilldown_sheet.dart';
 
-/// Line chart showing daily spending or income trends over the selected period
+/// Line chart showing daily or cumulative spending/income trends over the selected period.
 class SpendingLineChart extends ConsumerStatefulWidget {
   final String transactionType;
   final bool wrapInCard;
@@ -28,11 +31,14 @@ class SpendingLineChart extends ConsumerStatefulWidget {
 class _SpendingLineChartState extends ConsumerState<SpendingLineChart> {
   ({DateTime start, DateTime end})? _range;
   Future<List<_DailySpend>>? _dailySpendingFuture;
+  bool _cumulativeMode = false;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final currencySymbol = ref.watch(currencyProvider);
+    final isDark = theme.brightness == Brightness.dark;
 
     // Listen to date range changes and recompute the future when it changes.
     ref.listen<({DateTime start, DateTime end})>(dateRangeProvider, (
@@ -94,13 +100,12 @@ class _SpendingLineChartState extends ConsumerState<SpendingLineChart> {
               ],
             ),
           );
-          if (widget.wrapInCard) {
-            return Card(child: errorView);
-          }
-          return errorView;
+          return widget.wrapInCard ? Card(child: errorView) : errorView;
         }
 
-        if (!snapshot.hasData || snapshot.data!.isEmpty) {
+        final data = snapshot.data ?? [];
+        final hasAnyPositive = data.any((d) => d.amount > 0);
+        if (data.isEmpty || !hasAnyPositive) {
           final emptyView = Container(
             constraints: const BoxConstraints(minHeight: 180),
             width: double.infinity,
@@ -125,40 +130,127 @@ class _SpendingLineChartState extends ConsumerState<SpendingLineChart> {
               ],
             ),
           );
-          if (widget.wrapInCard) {
-            return Card(child: emptyView);
-          }
-          return emptyView;
+          return widget.wrapInCard ? Card(child: emptyView) : emptyView;
         }
 
-        final data = snapshot.data!;
-        final maxY = data.map((d) => d.amount).reduce((a, b) => a > b ? a : b);
+        final isExpense = widget.transactionType == 'expense';
+        final lineColor = isExpense ? AppTheme.expenseRed : AppTheme.incomeGreen;
+
+        // Compute analytics metrics
+        final totalSum = data.fold<double>(0, (s, d) => s + d.amount);
+        final avgPerDay = totalSum / math.max(1, data.length);
+        final peakDay = data.reduce((a, b) => a.amount >= b.amount ? a : b);
+        final activeDays = data.where((d) => d.amount > 0).length;
+        final zeroDays = data.length - activeDays;
+
+        // Build cumulative series when toggled
+        double running = 0;
+        final List<double> seriesValues = data.map((d) {
+          if (_cumulativeMode) {
+            running += d.amount;
+            return running;
+          }
+          return d.amount;
+        }).toList();
+
+        final rawMaxY = seriesValues.reduce(math.max);
+        final safeMaxY = rawMaxY > 0 ? rawMaxY * 1.18 : 100.0;
+        final horizontalInterval = rawMaxY > 0 ? rawMaxY / 4 : 25.0;
 
         final chartContent = LayoutBuilder(
           builder: (context, constraints) {
-            final contentWidth = (data.length * 48.0).clamp(0.0, 5000.0);
-            final chartWidth = constraints.maxWidth > contentWidth
+            final contentWidth = _cumulativeMode
                 ? constraints.maxWidth
-                : contentWidth;
+                : (data.length * 44.0).clamp(constraints.maxWidth, 5000.0);
 
-                return SingleChildScrollView(
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Top analytics pills + Daily / Cumulative switch
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        _TrendPill(
+                          label: 'Avg/Day',
+                          value: Formatters.compactCurrency(
+                            avgPerDay,
+                            symbol: currencySymbol,
+                          ),
+                          color: colorScheme.primary,
+                        ),
+                        _TrendPill(
+                          label: 'Peak',
+                          value:
+                              '${Formatters.shortDate(peakDay.date)} (${Formatters.compactCurrency(peakDay.amount, symbol: currencySymbol)})',
+                          color: lineColor,
+                        ),
+                        if (isExpense)
+                          _TrendPill(
+                            label: 'No-Spend',
+                            value: '$zeroDays/${data.length}d',
+                            color: AppTheme.incomeGreen,
+                          ),
+                      ],
+                    ),
+                    _TrendModeToggle(
+                      cumulative: _cumulativeMode,
+                      onChanged: (val) => setState(() => _cumulativeMode = val),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+
+                SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
-                  child: Column(
-                    children: [
-                      SizedBox(
-                        height: 350,
-                        width: chartWidth,
+                  child: SizedBox(
+                    height: 255,
+                    width: contentWidth,
                     child: LineChart(
                       LineChartData(
                         gridData: FlGridData(
                           show: true,
                           drawVerticalLine: false,
-                          horizontalInterval: maxY > 0 ? maxY / 4 : 1,
+                          horizontalInterval: horizontalInterval,
                           getDrawingHorizontalLine: (value) => FlLine(
                             color: colorScheme.outlineVariant.withAlpha(50),
                             strokeWidth: 1,
                           ),
                         ),
+                        extraLinesData: !_cumulativeMode && avgPerDay > 0
+                            ? ExtraLinesData(
+                                horizontalLines: [
+                                  HorizontalLine(
+                                    y: avgPerDay,
+                                    color: colorScheme.onSurfaceVariant
+                                        .withAlpha(140),
+                                    strokeWidth: 1.2,
+                                    dashArray: [5, 4],
+                                    label: HorizontalLineLabel(
+                                      show: true,
+                                      alignment: Alignment.topRight,
+                                      padding: const EdgeInsets.only(
+                                        right: 4,
+                                        bottom: 2,
+                                      ),
+                                      style: GoogleFonts.inter(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: colorScheme.onSurfaceVariant,
+                                      ),
+                                      labelResolver: (_) =>
+                                          'Avg ${Formatters.compactCurrency(avgPerDay, symbol: currencySymbol)}',
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : null,
                         titlesData: FlTitlesData(
                           show: true,
                           rightTitles: const AxisTitles(
@@ -170,18 +262,24 @@ class _SpendingLineChartState extends ConsumerState<SpendingLineChart> {
                           leftTitles: AxisTitles(
                             sideTitles: SideTitles(
                               showTitles: true,
-                              reservedSize: 50,
+                              reservedSize: 54,
+                              interval: horizontalInterval,
                               getTitlesWidget: (value, meta) {
-                                if (value == 0 || value == maxY) {
-                                  return Padding(
-                                    padding: const EdgeInsets.only(right: 4),
-                                    child: Text(
-                                      Formatters.compactCurrency(value),
-                                      style: theme.textTheme.bodySmall,
+                                if (value == 0) return const SizedBox.shrink();
+                                return Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: Text(
+                                    Formatters.compactCurrency(
+                                      value,
+                                      symbol: currencySymbol,
                                     ),
-                                  );
-                                }
-                                return const SizedBox();
+                                    textAlign: TextAlign.right,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      fontSize: 10,
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                );
                               },
                             ),
                           ),
@@ -197,8 +295,9 @@ class _SpendingLineChartState extends ConsumerState<SpendingLineChart> {
                                     padding: const EdgeInsets.only(top: 4),
                                     child: Text(
                                       _formatDate(data[index].date),
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(fontSize: 10),
+                                      style: theme.textTheme.bodySmall?.copyWith(
+                                        fontSize: 10,
+                                      ),
                                     ),
                                   );
                                 }
@@ -211,20 +310,37 @@ class _SpendingLineChartState extends ConsumerState<SpendingLineChart> {
                         lineTouchData: LineTouchData(
                           enabled: true,
                           touchTooltipData: LineTouchTooltipData(
+                            fitInsideHorizontally: true,
+                            fitInsideVertically: true,
+                            getTooltipColor: (_) => isDark
+                                ? const Color(0xFF1E1E26)
+                                : const Color(0xFF0F172A),
                             getTooltipItems: (spots) {
                               return spots.map((spot) {
-                                final dailySpend = data[spot.x.toInt()];
+                                final idx = spot.x.toInt();
+                                final dailySpend = data[idx];
                                 final date = dailySpend.date;
 
-                                // Build tooltip text
                                 final sb = StringBuffer();
                                 sb.writeln(Formatters.shortDate(date));
-                                sb.writeln(Formatters.currency(spot.y));
+                                if (_cumulativeMode) {
+                                  sb.writeln(
+                                    'Cumulative: ${Formatters.currency(spot.y, symbol: currencySymbol)}',
+                                  );
+                                  sb.writeln(
+                                    'Day: ${Formatters.currency(dailySpend.amount, symbol: currencySymbol)}',
+                                  );
+                                } else {
+                                  sb.writeln(
+                                    Formatters.currency(
+                                      spot.y,
+                                      symbol: currencySymbol,
+                                    ),
+                                  );
+                                }
 
                                 if (dailySpend.topTransactions.isNotEmpty) {
-                                  sb.writeln(''); // Spacer
-                                  for (final name
-                                      in dailySpend.topTransactions) {
+                                  for (final name in dailySpend.topTransactions) {
                                     sb.writeln('• $name');
                                   }
                                   if (dailySpend.hasMore) {
@@ -235,9 +351,10 @@ class _SpendingLineChartState extends ConsumerState<SpendingLineChart> {
                                 return LineTooltipItem(
                                   sb.toString().trim(),
                                   GoogleFonts.inter(
-                                    fontSize: 12,
+                                    fontSize: 11.5,
                                     fontWeight: FontWeight.w500,
                                     color: Colors.white,
+                                    height: 1.35,
                                   ),
                                 );
                               }).toList();
@@ -260,9 +377,7 @@ class _SpendingLineChartState extends ConsumerState<SpendingLineChart> {
                                       transactionType: widget.transactionType,
                                     ),
                                     title: Formatters.date(daily.date),
-                                    color: widget.transactionType == 'expense'
-                                        ? Theme.of(context).colorScheme.primary
-                                        : Colors.green,
+                                    color: lineColor,
                                   );
                                 }
                               }
@@ -271,29 +386,23 @@ class _SpendingLineChartState extends ConsumerState<SpendingLineChart> {
                         ),
                         lineBarsData: [
                           LineChartBarData(
-                            spots: data
+                            spots: seriesValues
                                 .asMap()
                                 .entries
-                                .map(
-                                  (e) =>
-                                      FlSpot(e.key.toDouble(), e.value.amount),
-                                )
+                                .map((e) => FlSpot(e.key.toDouble(), e.value))
                                 .toList(),
                             isCurved: true,
-                            curveSmoothness: 0.3,
-                            color: widget.transactionType == 'expense'
-                                ? colorScheme.primary
-                                : Colors.green, // Use green for income
-                            barWidth: 3,
+                            curveSmoothness: 0.25,
+                            preventCurveOverShooting: true,
+                            color: lineColor,
+                            barWidth: 2.8,
                             isStrokeCapRound: true,
                             dotData: FlDotData(
-                              show: data.length <= 14,
+                              show: !_cumulativeMode && data.length <= 14,
                               getDotPainter: (spot, percent, bar, index) {
                                 return FlDotCirclePainter(
-                                  radius: 4,
-                                  color: widget.transactionType == 'expense'
-                                      ? colorScheme.primary
-                                      : Colors.green, // Use green for income
+                                  radius: 3.5,
+                                  color: lineColor,
                                   strokeWidth: 2,
                                   strokeColor: colorScheme.surface,
                                 );
@@ -305,49 +414,49 @@ class _SpendingLineChartState extends ConsumerState<SpendingLineChart> {
                                 begin: Alignment.topCenter,
                                 end: Alignment.bottomCenter,
                                 colors: [
-                                  widget.transactionType == 'expense'
-                                      ? colorScheme.primary.withAlpha(80)
-                                      : Colors.green.withAlpha(80),
-                                  widget.transactionType == 'expense'
-                                      ? colorScheme.primary.withAlpha(10)
-                                      : Colors.green.withAlpha(10),
+                                  lineColor.withAlpha(75),
+                                  lineColor.withAlpha(8),
                                 ],
                               ),
                             ),
                           ),
                         ],
                         minX: 0,
-                        maxX: (data.length - 1).toDouble(),
+                        maxX: math.max(1, data.length - 1).toDouble(),
                         minY: 0,
-                        maxY: maxY * 1.1,
+                        maxY: safeMaxY,
                       ),
-                      duration: const Duration(milliseconds: 300),
+                      duration: const Duration(milliseconds: 280),
                     ),
                   ),
-                  // Tap hint
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.touch_app_outlined,
-                          size: 14,
-                          color: colorScheme.onSurfaceVariant.withAlpha(150),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Tap a data point for details',
+                ),
+
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.touch_app_outlined,
+                        size: 13,
+                        color: colorScheme.onSurfaceVariant.withAlpha(150),
+                      ),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          'Tap any point on the curve for day details',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colorScheme.onSurfaceVariant.withAlpha(150),
                             fontSize: 11,
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             );
           },
         );
@@ -372,16 +481,19 @@ class _SpendingLineChartState extends ConsumerState<SpendingLineChart> {
   ) async {
     final db = ref.read(databaseProvider);
 
-    // Limit the date range to prevent OOM with very large ranges (e.g., allTime)
-    // If range is more than 365 days, use monthly aggregation would be better,
-    // but for now we'll just cap at 365 days from start
     DateTime effectiveEnd = end;
-    final daysDiff = end.difference(start).inDays;
+    final todayEnd = DateTime.now();
+    if (effectiveEnd.isAfter(todayEnd)) {
+      effectiveEnd = todayEnd;
+    }
+    final daysDiff = effectiveEnd.difference(start).inDays;
     if (daysDiff > 365) {
       effectiveEnd = start.add(const Duration(days: 365));
     }
+    if (effectiveEnd.isBefore(start)) {
+      return const [];
+    }
 
-    // Get expenses in range with category info, filtered in SQL
     final allTransactions =
         await (db.select(db.transactions)..where(
               (t) =>
@@ -396,16 +508,15 @@ class _SpendingLineChartState extends ConsumerState<SpendingLineChart> {
             ])
             .get();
 
-    // Group by date
     final Map<DateTime, double> dailyTotals = {};
     final Map<DateTime, List<String>> dailyNotes = {};
-    final Map<DateTime, int> dailyCounts =
-        {}; // Track total transaction count per day
+    final Map<DateTime, int> dailyCounts = {};
 
     for (final row in allTransactions) {
       final t = row.readTable(db.transactions);
       final c = row.readTableOrNull(db.categories);
 
+      if (TransactionClassifier.isTransfer(t)) continue;
       if (widget.transactionType == 'expense' &&
           TransactionClassifier.isExcludedFromExpenses(t, c)) {
         continue;
@@ -420,18 +531,15 @@ class _SpendingLineChartState extends ConsumerState<SpendingLineChart> {
       dailyTotals[date] = (dailyTotals[date] ?? 0) + t.amount;
       dailyCounts[date] = (dailyCounts[date] ?? 0) + 1;
 
-      // Store transaction name (Note or Category or 'Expense')
-      if (dailyNotes[date] == null) dailyNotes[date] = [];
+      dailyNotes[date] ??= [];
       String label = t.note ?? c?.name ?? 'Transaction';
       if (label.isEmpty) label = c?.name ?? 'Transaction';
 
-      // Limit to top 3 per day to avoid huge tooltips
       if (dailyNotes[date]!.length < 3) {
         dailyNotes[date]!.add(label);
       }
     }
 
-    // Fill in missing dates with 0
     final List<_DailySpend> result = [];
     DateTime current = DateTime(start.year, start.month, start.day);
     final endDate = DateTime(
@@ -444,15 +552,13 @@ class _SpendingLineChartState extends ConsumerState<SpendingLineChart> {
       final amount = dailyTotals[current] ?? 0;
       final notes = dailyNotes[current] ?? [];
       final totalCount = dailyCounts[current] ?? 0;
-      // Check if there are more transactions than shown (only true when count > 3)
-      final hasMore = totalCount > 3;
 
       result.add(
         _DailySpend(
           date: current,
           amount: amount,
           topTransactions: notes,
-          hasMore: hasMore,
+          hasMore: totalCount > 3,
         ),
       );
       current = current.add(const Duration(days: 1));
@@ -465,7 +571,7 @@ class _SpendingLineChartState extends ConsumerState<SpendingLineChart> {
     if (dataLength <= 7) return 1;
     if (dataLength <= 14) return 2;
     if (dataLength <= 31) return 5;
-    return 7;
+    return math.max(7, (dataLength / 6).floor()).toDouble();
   }
 
   String _formatDate(DateTime date) {
@@ -486,3 +592,124 @@ class _DailySpend {
     this.hasMore = false,
   });
 }
+
+class _TrendPill extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color color;
+
+  const _TrendPill({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: isDark ? 0.14 : 0.09),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: color.withValues(alpha: 0.25), width: 0.8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '$label: ',
+            style: GoogleFonts.inter(
+              fontSize: 10.5,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          Flexible(
+            child: Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.outfit(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: theme.colorScheme.onSurface,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TrendModeToggle extends StatelessWidget {
+  final bool cumulative;
+  final ValueChanged<bool> onChanged;
+
+  const _TrendModeToggle({required this.cumulative, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final bg = isDark
+        ? AppTheme.bgSurfaceElevatedDark
+        : AppTheme.bgSurfaceElevatedLight;
+    final border = isDark ? const Color(0x1AFFFFFF) : AppTheme.borderLight;
+
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: border, width: 0.8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _opt(context, 'Daily', !cumulative, () => onChanged(false), isDark),
+          _opt(
+            context,
+            'Cumulative',
+            cumulative,
+            () => onChanged(true),
+            isDark,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _opt(
+    BuildContext context,
+    String text,
+    bool active,
+    VoidCallback onTap,
+    bool isDark,
+  ) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(
+          color: active
+              ? (isDark ? Colors.white.withAlpha(32) : Colors.white)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          text,
+          style: GoogleFonts.inter(
+            fontSize: 10.5,
+            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+            color: active
+                ? Theme.of(context).colorScheme.onSurface
+                : Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+  }
+}
+

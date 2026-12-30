@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../core/providers/app_state_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/constants.dart';
 import '../../../core/utils/formatters.dart';
@@ -14,6 +15,7 @@ class ForecastCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final statsAsync = ref.watch(dashboardStatsProvider);
+    final currencySymbol = ref.watch(currencyProvider);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
@@ -65,7 +67,10 @@ class ForecastCard extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Text(
-                          Formatters.currency(stats.projectedBalance),
+                          Formatters.currency(
+                            stats.projectedBalance,
+                            symbol: currencySymbol,
+                          ),
                           style: GoogleFonts.outfit(
                             fontSize: 22,
                             fontWeight: FontWeight.bold,
@@ -98,13 +103,17 @@ class ForecastCard extends ConsumerWidget {
                     _buildStat(
                       context,
                       'Daily Burn',
-                      Formatters.currency(stats.dailyBurnRate),
+                      Formatters.currency(
+                        stats.dailyBurnRate,
+                        symbol: currencySymbol,
+                      ),
                     ),
                     _buildStat(
                       context,
                       'Projected Spend',
                       Formatters.currency(
                         stats.dailyBurnRate * stats.daysRemaining,
+                        symbol: currencySymbol,
                       ),
                     ),
                   ],

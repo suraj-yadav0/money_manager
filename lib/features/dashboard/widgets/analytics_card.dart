@@ -3,11 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../insights/screens/insights_screen.dart';
 import '../providers/chart_type_provider.dart';
 import '../providers/dashboard_providers.dart';
+import 'cashflow_comparison_chart.dart';
 import 'category_bar_chart.dart';
 import 'category_pie_chart.dart';
 import 'spending_line_chart.dart';
+import 'weekday_velocity_chart.dart';
 
 /// Single unified analytics card hosting low-profile header controls and responsive charts
 class AnalyticsCard extends ConsumerWidget {
@@ -75,12 +78,51 @@ class AnalyticsCard extends ConsumerWidget {
           Divider(height: 1, thickness: 1, color: borderColor),
           // Dynamic embedded chart
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
             child: AnimatedSize(
               duration: const Duration(milliseconds: 200),
               curve: Curves.easeInOut,
               alignment: Alignment.topCenter,
               child: _buildChart(chartType, transactionType),
+            ),
+          ),
+          Divider(height: 1, thickness: 0.8, color: borderColor),
+          // Deep-dive entry into Financial Health Score & 50/30/20 Matrix
+          InkWell(
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const InsightsScreen()),
+              );
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.auto_graph_rounded,
+                    size: 16,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Health Score, 50/30/20 Allocation & Deep Insights',
+                      style: GoogleFonts.inter(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -242,7 +284,7 @@ class AnalyticsCard extends ConsumerWidget {
           borderRadius: BorderRadius.circular(13),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 5),
             decoration: BoxDecoration(
               color: isSelected ? activeBg : Colors.transparent,
               borderRadius: BorderRadius.circular(13),
@@ -286,6 +328,17 @@ class AnalyticsCard extends ConsumerWidget {
       case DashboardChartType.line:
         return SpendingLineChart(
           key: ValueKey('line_$transactionType'),
+          transactionType: transactionType,
+          wrapInCard: false,
+        );
+      case DashboardChartType.cashflow:
+        return const CashflowComparisonChart(
+          key: ValueKey('cashflow_6mo'),
+          wrapInCard: false,
+        );
+      case DashboardChartType.weekday:
+        return WeekdayVelocityChart(
+          key: ValueKey('weekday_$transactionType'),
           transactionType: transactionType,
           wrapInCard: false,
         );

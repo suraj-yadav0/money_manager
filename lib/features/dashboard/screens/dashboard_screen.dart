@@ -92,7 +92,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         centerTitle: true,
         actions: [
           IconButton(
-            icon: const Icon(Icons.notifications_outlined),
+            icon: const Icon(Icons.auto_graph_rounded),
+            tooltip: 'Financial Intelligence & Insights',
             onPressed: () {
               Navigator.of(
                 context,

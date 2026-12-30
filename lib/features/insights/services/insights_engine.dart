@@ -1,9 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/database.dart';
 import '../../../core/providers/app_state_provider.dart';
 import '../../../core/utils/constants.dart';
 import '../../../core/utils/formatters.dart';
+import '../../accounts/providers/account_providers.dart';
 import '../../transactions/services/transaction_classifier.dart';
 
 /// Types of insights
@@ -41,9 +44,98 @@ class Insight {
   }) : generatedAt = generatedAt ?? DateTime.now();
 }
 
-/// Insights Engine - generates rule-based insights
+/// 50/30/20 Needs vs Wants vs Wealth breakdown for the current month.
+class AllocationBreakdown {
+  final double incomeBasis;
+  final double needsAmount;
+  final double wantsAmount;
+  final double wealthAmount;
+  final double needsPct;
+  final double wantsPct;
+  final double wealthPct;
+  final String verdict;
+
+  const AllocationBreakdown({
+    required this.incomeBasis,
+    required this.needsAmount,
+    required this.wantsAmount,
+    required this.wealthAmount,
+    required this.needsPct,
+    required this.wantsPct,
+    required this.wealthPct,
+    required this.verdict,
+  });
+
+  bool get hasData =>
+      needsAmount > 0 || wantsAmount > 0 || wealthAmount > 0 || incomeBasis > 0;
+}
+
+/// Sub-scores summing to [overallScore] (0..100).
+class HealthSubScores {
+  final int wealthVelocity; // 0..35
+  final int budgetControl; // 0..25
+  final int momentum; // 0..20
+  final int runway; // 0..20
+
+  const HealthSubScores({
+    required this.wealthVelocity,
+    required this.budgetControl,
+    required this.momentum,
+    required this.runway,
+  });
+
+  int get total => (wealthVelocity + budgetControl + momentum + runway).clamp(0, 100);
+}
+
+/// Comprehensive monthly financial health report for Insights & Analytics.
+class FinancialHealthReport {
+  final int overallScore;
+  final String tierLabel;
+  final String summary;
+  final HealthSubScores subScores;
+  final AllocationBreakdown allocation;
+  final double monthConsumptionSpend;
+  final double prevMonthMtdSpend;
+  final double? momDeltaPct;
+  final double monthIncome;
+  final double monthCapitalAllocated;
+  final double liquidReserve;
+  final List<Insight> insights;
+
+  const FinancialHealthReport({
+    required this.overallScore,
+    required this.tierLabel,
+    required this.summary,
+    required this.subScores,
+    required this.allocation,
+    required this.monthConsumptionSpend,
+    required this.prevMonthMtdSpend,
+    required this.momDeltaPct,
+    required this.monthIncome,
+    required this.monthCapitalAllocated,
+    required this.liquidReserve,
+    required this.insights,
+  });
+}
+
+/// Insights Engine - generates rule-based insights and financial health scoring
 class InsightsEngine {
   final AppDatabase db;
+
+  static const Set<String> _needsCategories = {
+    'bills & utilities',
+    'utilities',
+    'groceries',
+    'transport',
+    'transportation',
+    'health',
+    'healthcare',
+    'education',
+    'family',
+    'rent',
+    'housing',
+    'emi',
+  };
 
   InsightsEngine(this.db);
 
@@ -51,10 +143,19 @@ class InsightsEngine {
   Future<List<Insight>> generateDailyInsights() async {
     final insights = <Insight>[];
 
-    // Get current month transactions
     final now = DateTime.now();
     final startOfMonth = DateTime(now.year, now.month, 1);
-    // Get all transactions and filter for current month
+    final startOfPrevMonth = DateTime(now.year, now.month - 1, 1);
+    final prevMonthCutoff = DateTime(
+      now.year,
+      now.month - 1,
+      math.min(now.day, DateTime(now.year, now.month, 0).day),
+      23,
+      59,
+      59,
+      999,
+    );
+
     final allTransactions = await db.select(db.transactions).get();
     final transactions = allTransactions
         .where(
@@ -66,16 +167,23 @@ class InsightsEngine {
 
     if (transactions.isEmpty) return insights;
 
-    // Get user settings
-    final settings = await db.select(db.userSettings).getSingleOrNull();
-    final monthlyIncome = settings?.monthlyIncome ?? 0;
+    final settings = await (db.select(db.userSettings)..limit(1)).getSingleOrNull();
+    final monthlyIncomeSetting = settings?.monthlyIncome ?? 0;
 
-    // Get categories
     final categories = await db.select(db.categories).get();
     final categoryMap = {for (var c in categories) c.id: c};
 
-    // Calculate metrics separating consumption spending from capital allocations
-    final expenses = transactions.where((t) => t.type == 'expense').toList();
+    final loggedIncome = transactions
+        .where((t) => t.type == 'income' && !TransactionClassifier.isTransfer(t))
+        .fold<double>(0, (sum, t) => sum + t.amount);
+    final effectiveIncome =
+        loggedIncome > 0 ? loggedIncome : monthlyIncomeSetting;
+
+    final expenses = transactions
+        .where(
+          (t) => t.type == 'expense' && !TransactionClassifier.isTransfer(t),
+        )
+        .toList();
     final totalExpenses = expenses.fold<double>(0, (sum, t) => sum + t.amount);
     final consumptionTxList = expenses
         .where(
@@ -89,6 +197,28 @@ class InsightsEngine {
       0,
       (sum, t) => sum + t.amount,
     );
+    final capitalAllocated = expenses
+        .where(
+          (t) => TransactionClassifier.isCapitalAllocation(
+            t,
+            categoryMap[t.categoryId],
+          ),
+        )
+        .fold<double>(0, (sum, t) => sum + t.amount);
+
+    final prevMonthMtdSpend = allTransactions
+        .where(
+          (t) =>
+              t.type == 'expense' &&
+              !TransactionClassifier.isTransfer(t) &&
+              !t.timestamp.isBefore(startOfPrevMonth) &&
+              !t.timestamp.isAfter(prevMonthCutoff) &&
+              TransactionClassifier.isConsumptionExpense(
+                t,
+                categoryMap[t.categoryId],
+              ),
+        )
+        .fold<double>(0, (sum, t) => sum + t.amount);
 
     // 1. Spending Spike Detection (consumption only)
     final spikeInsight = _checkSpendingSpike(consumptionTxList);
@@ -105,7 +235,7 @@ class InsightsEngine {
     // 3. Budget Progress (consumption only)
     final budgetInsight = _checkBudgetProgress(
       consumptionExpenses,
-      monthlyIncome,
+      monthlyIncomeSetting,
     );
     if (budgetInsight != null) insights.add(budgetInsight);
 
@@ -117,11 +247,242 @@ class InsightsEngine {
     final forecastInsight = await _checkForecast(
       totalExpenses,
       consumptionExpenses,
-      monthlyIncome,
+      monthlyIncomeSetting,
     );
     if (forecastInsight != null) insights.add(forecastInsight);
 
+    // 6. Month-over-Month Consumption Delta
+    final momInsight = _checkMonthOverMonth(
+      consumptionExpenses,
+      prevMonthMtdSpend,
+    );
+    if (momInsight != null) insights.add(momInsight);
+
+    // 7. Capital Allocation / Wealth Velocity
+    final wealthInsight = _checkCapitalVelocity(
+      effectiveIncome,
+      consumptionExpenses,
+      capitalAllocated,
+    );
+    if (wealthInsight != null) insights.add(wealthInsight);
+
     return insights;
+  }
+
+  /// Generate full analytical report with Financial Health Score and 50/30/20 breakdown.
+  Future<FinancialHealthReport> generateHealthReport({
+    double liquidReserve = 0,
+  }) async {
+    final now = DateTime.now();
+    final startOfMonth = DateTime(now.year, now.month, 1);
+    final startOfPrevMonth = DateTime(now.year, now.month - 1, 1);
+    final prevMonthCutoff = DateTime(
+      now.year,
+      now.month - 1,
+      math.min(now.day, DateTime(now.year, now.month, 0).day),
+      23,
+      59,
+      59,
+      999,
+    );
+
+    final allTransactions = await db.select(db.transactions).get();
+    final monthTx = allTransactions
+        .where((t) => !t.timestamp.isBefore(startOfMonth))
+        .toList();
+    final settings = await (db.select(db.userSettings)..limit(1)).getSingleOrNull();
+    final categories = await db.select(db.categories).get();
+    final categoryMap = {for (final c in categories) c.id: c};
+
+    final monthlyIncomeSetting = settings?.monthlyIncome ?? 0.0;
+    final loggedIncome = monthTx
+        .where((t) => t.type == 'income' && !TransactionClassifier.isTransfer(t))
+        .fold<double>(0, (sum, t) => sum + t.amount);
+    final monthIncome = loggedIncome > 0 ? loggedIncome : monthlyIncomeSetting;
+
+    double needsAmount = 0;
+    double wantsAmount = 0;
+    double capitalAllocated = 0;
+    double consumptionSpend = 0;
+
+    for (final tx in monthTx) {
+      if (tx.type != 'expense' || TransactionClassifier.isTransfer(tx)) {
+        continue;
+      }
+      final cat = categoryMap[tx.categoryId];
+      if (TransactionClassifier.isCapitalAllocation(tx, cat)) {
+        capitalAllocated += tx.amount;
+      } else {
+        consumptionSpend += tx.amount;
+        final catName = (cat?.name ?? '').trim().toLowerCase();
+        if (_needsCategories.contains(catName)) {
+          needsAmount += tx.amount;
+        } else {
+          wantsAmount += tx.amount;
+        }
+      }
+    }
+
+    final prevMonthMtdSpend = allTransactions
+        .where(
+          (t) =>
+              t.type == 'expense' &&
+              !TransactionClassifier.isTransfer(t) &&
+              !t.timestamp.isBefore(startOfPrevMonth) &&
+              !t.timestamp.isAfter(prevMonthCutoff) &&
+              TransactionClassifier.isConsumptionExpense(
+                t,
+                categoryMap[t.categoryId],
+              ),
+        )
+        .fold<double>(0, (sum, t) => sum + t.amount);
+
+    final unallocatedSurplus = math.max(
+      0.0,
+      monthIncome - consumptionSpend - capitalAllocated,
+    );
+    final wealthAmount = capitalAllocated + unallocatedSurplus;
+    final totalOutflow = needsAmount + wantsAmount + capitalAllocated;
+    final basis = monthIncome > 0 ? math.max(monthIncome, totalOutflow) : totalOutflow;
+
+    final double needsPct =
+        basis > 0 ? (needsAmount / basis * 100).clamp(0.0, 100.0) : 0.0;
+    final double wantsPct =
+        basis > 0 ? (wantsAmount / basis * 100).clamp(0.0, 100.0) : 0.0;
+    final double wealthPct =
+        basis > 0 ? (wealthAmount / basis * 100).clamp(0.0, 100.0) : 0.0;
+
+    final String verdict;
+    if (basis <= 0) {
+      verdict = 'Log transactions and monthly income to unlock your 50/30/20 allocation matrix.';
+    } else if (wealthPct >= 20 && wantsPct <= 32) {
+      verdict = 'Balanced capital engine: ${wealthPct.round()}% directed to wealth & reserves while keeping wants controlled.';
+    } else if (wantsPct > 35) {
+      verdict = 'Discretionary wants are at ${wantsPct.round()}% (target 30%). Trimming variable spend unlocks more savings.';
+    } else if (needsPct > 55) {
+      verdict = 'Fixed essentials absorb ${needsPct.round()}% of inflow (target 50%). Focus on high-margin recurring bills.';
+    } else {
+      verdict = 'Aim to route at least 20% toward savings & investments (currently ${wealthPct.round()}%).';
+    }
+
+    // Score Pillar 1: Wealth Velocity (0..35)
+    final double effectiveSavingsRate = basis > 0
+        ? ((basis - consumptionSpend) / basis * 100).clamp(0.0, 100.0)
+        : 0.0;
+    final int wealthVelocityScore = basis > 0
+        ? ((effectiveSavingsRate / 30.0).clamp(0.0, 1.0) * 35.0).round()
+        : 0;
+
+    // Score Pillar 2: Budget Control (0..25)
+    final daysElapsed = math.max(1, Formatters.daysElapsedInMonth());
+    final totalDays = math.max(1, Formatters.daysInCurrentMonth());
+    final budgetedCats = categories
+        .where(
+          (c) =>
+              (c.monthlyBudget ?? 0) > 0 &&
+              c.type == 'expense' &&
+              !TransactionClassifier.isCapitalCategory(c),
+        )
+        .toList();
+    final totalBudget = budgetedCats.fold<double>(
+      0,
+      (s, c) => s + (c.monthlyBudget ?? 0),
+    );
+    int budgetControlScore;
+    if (totalBudget > 0) {
+      final usedRatio = consumptionSpend / totalBudget;
+      final expectedRatio = daysElapsed / totalDays;
+      final overshot = math.max(0.0, usedRatio - expectedRatio);
+      budgetControlScore = (25.0 * (1.0 - (overshot / 0.5).clamp(0.0, 1.0))).round();
+    } else if (monthIncome > 0) {
+      final ratio = consumptionSpend / monthIncome;
+      budgetControlScore = (25.0 * (1.0 - math.max(0.0, ratio - 0.7) / 0.4).clamp(0.0, 1.0)).round();
+    } else {
+      budgetControlScore = consumptionSpend == 0 ? 0 : 12;
+    }
+
+    // Score Pillar 3: Momentum vs Prior Month (0..20)
+    double? momDeltaPct;
+    int momentumScore;
+    if (prevMonthMtdSpend > 0) {
+      momDeltaPct =
+          ((consumptionSpend - prevMonthMtdSpend) / prevMonthMtdSpend) * 100;
+      if (momDeltaPct <= 0) {
+        momentumScore = 20;
+      } else {
+        momentumScore =
+            (20.0 * (1.0 - (momDeltaPct / 60.0).clamp(0.0, 1.0))).round();
+      }
+    } else {
+      momentumScore = monthTx.isNotEmpty ? 15 : 0;
+    }
+
+    // Score Pillar 4: Runway Cushion (0..20)
+    final monthlyBurnEstimate = daysElapsed > 0
+        ? (consumptionSpend / daysElapsed) * totalDays
+        : consumptionSpend;
+    int runwayScore;
+    if (liquidReserve > 0 && monthlyBurnEstimate > 0) {
+      final coverageMonths = liquidReserve / monthlyBurnEstimate;
+      runwayScore = ((coverageMonths / 3.0).clamp(0.0, 1.0) * 20.0).round();
+    } else if (monthIncome > consumptionSpend) {
+      runwayScore = 14;
+    } else {
+      runwayScore = monthTx.isNotEmpty ? 6 : 0;
+    }
+
+    final subScores = HealthSubScores(
+      wealthVelocity: wealthVelocityScore,
+      budgetControl: budgetControlScore,
+      momentum: momentumScore,
+      runway: runwayScore,
+    );
+    final overall = subScores.total;
+
+    final String tierLabel;
+    final String summary;
+    if (monthTx.isEmpty) {
+      tierLabel = 'No Data Yet';
+      summary = 'Add expenses and income this month to compute your Financial Health Score.';
+    } else if (overall >= 82) {
+      tierLabel = 'Wealth Architect';
+      summary = 'Strong savings velocity, disciplined burn pace, and solid reserves.';
+    } else if (overall >= 65) {
+      tierLabel = 'Balanced';
+      summary = 'Healthy overall cashflow with selective opportunities to tighten variable spend.';
+    } else if (overall >= 45) {
+      tierLabel = 'Developing';
+      summary = 'Spending pace or discretionary wants are squeezing your monthly savings margin.';
+    } else {
+      tierLabel = 'Needs Attention';
+      summary = 'Outflows are outpacing your target runway. Review dominant categories and budgets.';
+    }
+
+    final insights = await generateDailyInsights();
+
+    return FinancialHealthReport(
+      overallScore: overall,
+      tierLabel: tierLabel,
+      summary: summary,
+      subScores: subScores,
+      allocation: AllocationBreakdown(
+        incomeBasis: basis,
+        needsAmount: needsAmount,
+        wantsAmount: wantsAmount,
+        wealthAmount: wealthAmount,
+        needsPct: needsPct,
+        wantsPct: wantsPct,
+        wealthPct: wealthPct,
+        verdict: verdict,
+      ),
+      monthConsumptionSpend: consumptionSpend,
+      prevMonthMtdSpend: prevMonthMtdSpend,
+      momDeltaPct: momDeltaPct,
+      monthIncome: monthIncome,
+      monthCapitalAllocated: capitalAllocated,
+      liquidReserve: liquidReserve,
+      insights: insights,
+    );
   }
 
   /// Check if today's spending is a spike
@@ -147,7 +508,6 @@ class InsightsEngine {
       (sum, t) => sum + t.amount,
     );
 
-    // Calculate daily average (excluding today)
     final otherExpenses = expenses.where((t) {
       final txDate = DateTime(
         t.timestamp.year,
@@ -180,7 +540,7 @@ class InsightsEngine {
         severity: InsightSeverity.warning,
         title: 'Spending Spike Detected',
         description:
-            "which is ${(todayTotal / dailyAverage).toStringAsFixed(1)}x your daily average.",
+            "Today's spending (${Formatters.currency(todayTotal)}) is ${(todayTotal / dailyAverage).toStringAsFixed(1)}x your daily average (${Formatters.currency(dailyAverage)}).",
         actionText: 'View details',
         tip: 'Try a "no-spend day" tomorrow to balance this out.',
       );
@@ -197,21 +557,20 @@ class InsightsEngine {
   ) {
     if (expenses.isEmpty || totalExpenses == 0) return null;
 
-    // Group by category
     final categoryTotals = <int, double>{};
     for (final tx in expenses) {
       categoryTotals[tx.categoryId] =
           (categoryTotals[tx.categoryId] ?? 0) + tx.amount;
     }
 
-    // Find dominant category
     for (final entry in categoryTotals.entries) {
       final ratio = entry.value / totalExpenses;
       if (ratio > AppConstants.categoryDominanceThreshold) {
         final category = categoryMap[entry.key];
         final catName = (category?.name ?? '').toLowerCase();
-        // Skip capital allocations from spending reduction advice
-        if (catName == 'investments' || catName == 'investment' || catName == 'savings') {
+        if (catName == 'investments' ||
+            catName == 'investment' ||
+            catName == 'savings') {
           continue;
         }
         return Insight(
@@ -322,8 +681,6 @@ class InsightsEngine {
 
     if (daysElapsed == 0) return null;
 
-    // Daily burn is calculated strictly on consumption expenses so periodic
-    // savings and investments are not multiplied forward across remaining days.
     final dailyBurn = consumptionExpenses / daysElapsed;
     final projectedTotal = totalExpenses + (dailyBurn * daysRemaining);
     final projectedBalance = monthlyIncome - projectedTotal;
@@ -347,9 +704,83 @@ class InsightsEngine {
         description:
             'You\'ll have only ${Formatters.currency(projectedBalance)} left at month-end.',
         actionText: 'View forecast',
-        tip:
-            'Try to limit daily spending to ${Formatters.currency(projectedBalance / daysRemaining)} for the rest of the month.',
+        tip: daysRemaining > 0
+            ? 'Try to limit daily spending to ${Formatters.currency(projectedBalance / daysRemaining)} for the rest of the month.'
+            : 'Watch variable outflows closely over the final hours of this month.',
       );
+    }
+
+    return null;
+  }
+
+  /// Compare month-to-date consumption against same span in prior month.
+  Insight? _checkMonthOverMonth(
+    double currentMtdSpend,
+    double prevMonthMtdSpend,
+  ) {
+    if (prevMonthMtdSpend <= 0 || currentMtdSpend <= 0) return null;
+    final deltaPct = ((currentMtdSpend - prevMonthMtdSpend) / prevMonthMtdSpend) * 100;
+    if (deltaPct.abs() < 12) return null;
+
+    if (deltaPct > 0) {
+      return Insight(
+        type: InsightType.monthOverMonth,
+        severity: deltaPct >= 30 ? InsightSeverity.warning : InsightSeverity.info,
+        title: 'Spending Up ${deltaPct.round()}% vs Last Month',
+        description:
+            'Month-to-date living spend (${Formatters.currency(currentMtdSpend)}) is '
+            '${Formatters.currency(currentMtdSpend - prevMonthMtdSpend)} higher than this point last month (${Formatters.currency(prevMonthMtdSpend)}).',
+        actionText: 'View details',
+        tip: 'Compare your top 2 categories against last month in the ledger to spot where lifestyle inflation crept in.',
+      );
+    } else {
+      return Insight(
+        type: InsightType.monthOverMonth,
+        severity: InsightSeverity.info,
+        title: 'Spending Down ${deltaPct.abs().round()}% vs Last Month',
+        description:
+            'You\'ve reduced living spend by ${Formatters.currency(prevMonthMtdSpend - currentMtdSpend)} '
+            'compared to the same point last month.',
+        actionText: 'View details',
+        tip: 'Consider sweeping this saved surplus directly into an investment or savings goal.',
+      );
+    }
+  }
+
+  /// Evaluate wealth allocation (investments, savings, and goals).
+  Insight? _checkCapitalVelocity(
+    double effectiveIncome,
+    double consumptionSpend,
+    double capitalAllocated,
+  ) {
+    if (capitalAllocated <= 0 && effectiveIncome <= 0) return null;
+
+    if (capitalAllocated > 0) {
+      final shareText = effectiveIncome > 0
+          ? ' (${(capitalAllocated / effectiveIncome * 100).clamp(0, 100).round()}% of inflow)'
+          : '';
+      return Insight(
+        type: InsightType.goalProgress,
+        severity: InsightSeverity.info,
+        title: 'Wealth Building Active',
+        description:
+            'You allocated ${Formatters.currency(capitalAllocated)}$shareText to savings, investments, or goals this month without distorting your living spend.',
+        tip: 'Automating transfers on salary day locks in consistency before variable spending kicks in.',
+      );
+    }
+
+    if (effectiveIncome > 0 && consumptionSpend > 0) {
+      final retainedRatio = (effectiveIncome - consumptionSpend) / effectiveIncome;
+      if (retainedRatio < 0.15) {
+        return Insight(
+          type: InsightType.goalProgress,
+          severity: InsightSeverity.warning,
+          title: 'Low Capital Retention',
+          description:
+              'Your retained buffer is currently ${(retainedRatio * 100).clamp(-100, 100).round()}% of income with no logged savings or investments this month.',
+          tip: 'Target channeling at least 20% of inflow toward an emergency buffer or SIP.',
+        );
+      }
     }
 
     return null;
@@ -367,3 +798,11 @@ final insightsProvider = FutureProvider<List<Insight>>((ref) async {
   final engine = ref.watch(insightsEngineProvider);
   return engine.generateDailyInsights();
 });
+
+/// Provider for the comprehensive Financial Health & 50/30/20 report
+final financialHealthProvider = FutureProvider<FinancialHealthReport>((ref) async {
+  final engine = ref.watch(insightsEngineProvider);
+  final accountSummary = ref.watch(accountBalanceSummaryProvider);
+  return engine.generateHealthReport(liquidReserve: accountSummary.totalLiquid);
+});
+

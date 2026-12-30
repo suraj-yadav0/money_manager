@@ -448,6 +448,9 @@ class DrillDownParams {
   /// Specific date filter (null means match all dates in range)
   final DateTime? date;
 
+  /// ISO weekday filter (1 = Monday .. 7 = Sunday), null matches all weekdays
+  final int? weekday;
+
   /// Date range start
   final DateTime start;
 
@@ -461,6 +464,7 @@ class DrillDownParams {
   const DrillDownParams({
     this.categoryName,
     this.date,
+    this.weekday,
     required this.start,
     required this.end,
     required this.transactionType,
@@ -473,6 +477,7 @@ class DrillDownParams {
       other is DrillDownParams &&
           categoryName == other.categoryName &&
           date == other.date &&
+          weekday == other.weekday &&
           start == other.start &&
           end == other.end &&
           transactionType == other.transactionType &&
@@ -482,6 +487,7 @@ class DrillDownParams {
   int get hashCode => Object.hash(
     categoryName,
     date,
+    weekday,
     start,
     end,
     transactionType,
@@ -490,7 +496,7 @@ class DrillDownParams {
 }
 
 /// Provider that fetches detailed transactions for chart drill-down.
-/// Supports filtering by category name OR by a specific date within a range.
+/// Supports filtering by category name, specific date, OR weekday within a range.
 final drillDownTransactionsProvider =
     FutureProvider.family<List<TransactionWithCategory>, DrillDownParams>((
       ref,
@@ -534,6 +540,10 @@ final drillDownTransactionsProvider =
             );
           })
           .where((t) {
+            if (params.weekday != null &&
+                t.transaction.timestamp.weekday != params.weekday) {
+              return false;
+            }
             if (params.excludeNonConsumption &&
                 params.transactionType == 'expense' &&
                 params.categoryName == null &&
