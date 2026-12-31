@@ -110,6 +110,7 @@ class AppTheme {
   static const Color narutoOrange = Color(0xFF007AFF); // Legacy alias mapped to iOS Blue
   static const Color electricAmber = warningAmber;
   static const Color chakraBlue = Color(0xFF4790E6);
+  static const Color editActionBlue = Color(0xFF2563EB);
   static const Color kuramaRed = expenseRed;
   static const Color leafGreen = incomeGreen;
   static const Color rinneganPurple = Color(0xFF7B68EE);

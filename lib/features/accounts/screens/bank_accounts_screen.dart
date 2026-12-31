@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/database/database.dart';
 import '../../../core/presentation/glass_widgets.dart';
+import '../../../core/presentation/swipe_action_row.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../providers/account_providers.dart';
@@ -29,6 +30,51 @@ class BankAccountsScreen extends ConsumerWidget {
       backgroundColor: Colors.transparent,
       builder: (_) => PayBillSheet(creditCard: account),
     );
+  }
+
+  Future<bool?> _confirmDeleteAccount(
+    BuildContext context,
+    BankAccount account,
+  ) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Delete Account?'),
+        content: Text(
+          'Are you sure you want to remove "${account.name}"? Existing transactions will keep their records.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: colorScheme.error),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _deleteAccount(
+    BuildContext context,
+    WidgetRef ref,
+    BankAccount account,
+  ) async {
+    await ref.read(accountNotifierProvider.notifier).deleteAccount(account.id);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${account.name} deleted'),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
   }
 
   @override
@@ -215,12 +261,41 @@ class BankAccountsScreen extends ConsumerWidget {
       utilColor = Colors.orange;
     }
 
+    final isDark = theme.brightness == Brightness.dark;
+    final cardSurfaceColor = theme.cardTheme.color ??
+        (isDark ? AppTheme.bgSurfaceDark : AppTheme.bgSurfaceLight);
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: GlassContainer(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
+        clipContent: true,
+        padding: EdgeInsets.zero,
+        child: SwipeActionRow(
+          key: ValueKey('account_row_${account.id}'),
+          borderRadius: BorderRadius.circular(18),
+          surfaceColor: cardSurfaceColor,
+          startAction: SwipeActionConfig(
+            icon: Icons.delete_outline_rounded,
+            label: 'Delete',
+            color: colorScheme.error,
+            dismissOnConfirm: true,
+            confirmAction: () => _confirmDeleteAccount(context, account),
+            onTriggered: () => _deleteAccount(context, ref, account),
+          ),
+          endAction: SwipeActionConfig(
+            icon: Icons.edit_outlined,
+            label: 'Edit',
+            color: AppTheme.editActionBlue,
+            foregroundColor: Colors.white,
+            onTriggered: () => _showAddEditSheet(context, account),
+          ),
+          child: InkWell(
+            onTap: () => _showAddEditSheet(context, account),
+            borderRadius: BorderRadius.circular(18),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
             Row(
               children: [
                 // Bank Icon / Color Indicator
@@ -275,7 +350,10 @@ class BankAccountsScreen extends ConsumerWidget {
                         ],
                       ),
                       const SizedBox(height: 4),
-                      Row(
+                      Wrap(
+                        spacing: 4,
+                        runSpacing: 2,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
                             account.bankName,
@@ -283,21 +361,20 @@ class BankAccountsScreen extends ConsumerWidget {
                               color: colorScheme.onSurfaceVariant,
                             ),
                           ),
-                          if (account.accountNumberLast4 != null) ...[
+                          if (account.accountNumberLast4 != null)
                             Text(
-                              ' •••• ${account.accountNumberLast4}',
+                              '•••• ${account.accountNumberLast4}',
                               style: theme.textTheme.bodySmall?.copyWith(
                                 fontWeight: FontWeight.w600,
                                 color: colorScheme.onSurfaceVariant,
                               ),
                             ),
-                          ],
-                          const SizedBox(width: 6),
                           Text(
                             '($typeLabel)',
                             style: theme.textTheme.bodySmall?.copyWith(
                               fontSize: 11,
-                              color: colorScheme.onSurfaceVariant.withOpacity(0.7),
+                              color: colorScheme.onSurfaceVariant
+                                  .withValues(alpha: 0.7),
                             ),
                           ),
                         ],
@@ -342,30 +419,10 @@ class BankAccountsScreen extends ConsumerWidget {
                               .read(accountNotifierProvider.notifier)
                               .setDefaultAccount(account.id);
                         } else if (val == 'delete') {
-                          final confirm = await showDialog<bool>(
-                            context: context,
-                            builder: (_) => AlertDialog(
-                              title: const Text('Delete Account?'),
-                              content: Text(
-                                  'Are you sure you want to remove "${account.name}"? Existing transactions will keep their records.'),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(context, false),
-                                  child: const Text('Cancel'),
-                                ),
-                                FilledButton(
-                                  style: FilledButton.styleFrom(
-                                      backgroundColor: colorScheme.error),
-                                  onPressed: () => Navigator.pop(context, true),
-                                  child: const Text('Delete'),
-                                ),
-                              ],
-                            ),
-                          );
-                          if (confirm == true) {
-                            await ref
-                                .read(accountNotifierProvider.notifier)
-                                .deleteAccount(account.id);
+                          final confirm =
+                              await _confirmDeleteAccount(context, account);
+                          if (confirm == true && context.mounted) {
+                            await _deleteAccount(context, ref, account);
                           }
                         }
                       },
@@ -423,66 +480,100 @@ class BankAccountsScreen extends ConsumerWidget {
               const Divider(height: 1),
               const SizedBox(height: 10),
               // Limit & Utilization Row
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Available: ${creditLimit > 0 ? Formatters.currency(available) : "N/A"}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.green.shade600,
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  runSpacing: 4,
+                  spacing: 8,
+                  children: [
+                    Text(
+                      'Available: ${creditLimit > 0 ? Formatters.currency(available) : "N/A"}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.green.shade600,
+                      ),
                     ),
-                  ),
-                  Text(
-                    'Limit: ${creditLimit > 0 ? Formatters.currency(creditLimit) : "Not set"} ($utilizationPct% used)',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: colorScheme.onSurfaceVariant,
+                    Text(
+                      'Limit: ${creditLimit > 0 ? Formatters.currency(creditLimit) : "Not set"} ($utilizationPct% used)',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               const SizedBox(height: 6),
               ClipRRect(
                 borderRadius: BorderRadius.circular(4),
                 child: LinearProgressIndicator(
                   value: utilization,
-                  backgroundColor: colorScheme.surfaceVariant.withOpacity(0.4),
+                  backgroundColor: colorScheme.surfaceContainerHighest
+                      .withValues(alpha: 0.4),
                   valueColor: AlwaysStoppedAnimation<Color>(utilColor),
                   minHeight: 6,
                 ),
               ),
               const SizedBox(height: 10),
               // Dates & Pay Action Row
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.calendar_today_outlined, size: 13, color: colorScheme.onSurfaceVariant),
-                      const SizedBox(width: 4),
-                      Text(
-                        'Bill: ${account.billingCycleDay != null ? "${account.billingCycleDay}th" : "N/A"} | Due: ${account.paymentDueDay != null ? "${account.paymentDueDay}th" : "N/A"}',
-                        style: TextStyle(fontSize: 11, color: colorScheme.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
-                  FilledButton.tonalIcon(
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      visualDensity: VisualDensity.compact,
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.calendar_today_outlined,
+                          size: 13,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            'Bill: ${account.billingCycleDay != null ? "${account.billingCycleDay}th" : "N/A"} | Due: ${account.paymentDueDay != null ? "${account.paymentDueDay}th" : "N/A"}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    icon: const Icon(Icons.payments_outlined, size: 14),
-                    label: const Text('Pay Bill', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                    onPressed: () => _showPayBillSheet(context, account),
-                  ),
-                ],
+                    FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      icon: const Icon(Icons.payments_outlined, size: 14),
+                      label: const Text(
+                        'Pay Bill',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      onPressed: () => _showPayBillSheet(context, account),
+                    ),
+                  ],
+                ),
               ),
             ],
           ],
         ),
       ),
+    ),
+    ),
+    ),
     );
   }
 }

@@ -74,9 +74,12 @@ class GlassContainer extends StatelessWidget {
         ),
         child: ClipRRect(
           borderRadius: effectiveRadius,
-          child: padding == EdgeInsets.zero
-              ? child
-              : Padding(padding: padding, child: child),
+          child: Material(
+            type: MaterialType.transparency,
+            child: padding == EdgeInsets.zero
+                ? child
+                : Padding(padding: padding, child: child),
+          ),
         ),
       );
     }
@@ -93,7 +96,10 @@ class GlassContainer extends StatelessWidget {
         gradient: effectiveGradient,
         boxShadow: shadows,
       ),
-      child: child,
+      child: Material(
+        type: MaterialType.transparency,
+        child: child,
+      ),
     );
   }
 }

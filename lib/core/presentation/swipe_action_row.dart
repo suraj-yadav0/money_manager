@@ -571,19 +571,45 @@ class _ActionPocket extends StatelessWidget {
     );
     final Color currentBg = Color.lerp(unarmedBg, config.color, colorT)!;
 
-    // Derive crisp foreground contrast at every point of the transition,
-    // including high-luminance primary colors (e.g. CRED Obsidian dark white).
+    // Derive crisp foreground contrast at every point of the transition:
+    // - Armed uses explicit foregroundColor when given, otherwise white for
+    //   medium/dark colors (including Crimson Red and Cobalt Edit Blue) and
+    //   deep obsidian only when the action fill itself is bright.
+    // - While sliding on dark surfaces, keep crisp white; on light surfaces
+    //   use the action's hue (deepened when needed for contrast) before
+    //   flipping directly to armedContrastFg as the pocket fills.
     final Color armedContrastFg = config.foregroundColor ??
         (ThemeData.estimateBrightnessForColor(config.color) == Brightness.dark
             ? Colors.white
             : const Color(0xFF09090B));
-    final bool currentIsDark =
+    final bool unarmedBgIsDark =
+        ThemeData.estimateBrightnessForColor(unarmedBg) == Brightness.dark;
+    final Color unarmedFg;
+    if (armedContrastFg == Colors.white) {
+      if (unarmedBgIsDark) {
+        unarmedFg = Colors.white;
+      } else {
+        unarmedFg = _contrastRatio(config.color, unarmedBg) >= 3.2
+            ? config.color
+            : Color.lerp(config.color, Colors.black, 0.28)!;
+      }
+    } else {
+      unarmedFg = _readableAccentOn(
+        unarmedBg,
+        fallback: unarmedBgIsDark ? Colors.white : const Color(0xFF09090B),
+      );
+    }
+
+    final bool currentBgIsDark =
         ThemeData.estimateBrightnessForColor(currentBg) == Brightness.dark;
-    final Color midContrastFg =
-        currentIsDark ? Colors.white : const Color(0xFF09090B);
-    final Color activeFg = armed
-        ? armedContrastFg
-        : (colorT < 0.45 ? _readableAccentOn(unarmedBg) : midContrastFg);
+    final Color activeFg;
+    if (armed) {
+      activeFg = armedContrastFg;
+    } else if (armedContrastFg == Colors.white) {
+      activeFg = (currentBgIsDark || colorT >= 0.50) ? Colors.white : unarmedFg;
+    } else {
+      activeFg = currentBgIsDark ? Colors.white : unarmedFg;
+    }
 
     // Reveal the icon gently once enough horizontal space exists, keeping both
     // icon and label strictly inside `[0 .. revealedWidth]` with zero overflow.
@@ -658,17 +684,18 @@ class _ActionPocket extends StatelessWidget {
     );
   }
 
-  Color _readableAccentOn(Color bg) {
-    final bgLum = bg.computeLuminance();
-    final accentLum = config.color.computeLuminance();
-    final lighter = math.max(bgLum, accentLum);
-    final darker = math.min(bgLum, accentLum);
-    final contrast = (lighter + 0.05) / (darker + 0.05);
-    if (contrast >= 3.0) {
+  static double _contrastRatio(Color a, Color b) {
+    final lumA = a.computeLuminance();
+    final lumB = b.computeLuminance();
+    final lighter = math.max(lumA, lumB);
+    final darker = math.min(lumA, lumB);
+    return (lighter + 0.05) / (darker + 0.05);
+  }
+
+  Color _readableAccentOn(Color bg, {required Color fallback}) {
+    if (_contrastRatio(bg, config.color) >= 3.0) {
       return config.color;
     }
-    return ThemeData.estimateBrightnessForColor(bg) == Brightness.dark
-        ? Colors.white
-        : const Color(0xFF09090B);
+    return fallback;
   }
 }

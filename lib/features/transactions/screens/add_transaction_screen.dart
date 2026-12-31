@@ -962,10 +962,12 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                                   color: colorScheme.onSurfaceVariant,
                                 ),
                                 const SizedBox(width: 8),
-                                Text(
-                                  'No active goals. Create one to link expenses.',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colorScheme.onSurfaceVariant,
+                                Expanded(
+                                  child: Text(
+                                    'No active goals. Create one to link expenses.',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
                                   ),
                                 ),
                               ],

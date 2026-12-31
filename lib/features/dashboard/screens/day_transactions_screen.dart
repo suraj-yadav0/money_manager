@@ -189,7 +189,8 @@ class DayTransactionsScreen extends ConsumerWidget {
                         endAction: SwipeActionConfig(
                           icon: Icons.edit_outlined,
                           label: 'Edit',
-                          color: colorScheme.primary,
+                          color: AppTheme.editActionBlue,
+                          foregroundColor: Colors.white,
                           onTriggered: () {
                             if (!context.mounted) return;
                             Navigator.of(context).push(

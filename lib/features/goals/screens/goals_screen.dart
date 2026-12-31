@@ -154,12 +154,33 @@ class _GoalsListView extends ConsumerWidget {
         final goal = goals[index];
         return Padding(
           padding: const EdgeInsets.only(bottom: 12),
-          child: GoalCard(
-            goal: goal,
-            onTap: () => _showGoalDetails(context, ref, goal),
-            onAddContribution: () => _showAddContribution(context, ref, goal),
-            onEdit: () => _showEditGoal(context, ref, goal),
-            onDelete: () => _confirmDelete(context, ref, goal),
+          child: SwipeActionRow(
+            key: ValueKey('goal_row_${goal.id}'),
+            borderRadius: BorderRadius.circular(18),
+            wrapForegroundInSurface: false,
+            startAction: SwipeActionConfig(
+              icon: Icons.delete_outline_rounded,
+              label: 'Delete',
+              color: Theme.of(context).colorScheme.error,
+              dismissOnConfirm: true,
+              confirmAction: () => _confirmDeleteDialog(context, goal),
+              onTriggered: () => _deleteGoal(context, ref, goal),
+            ),
+            endAction: SwipeActionConfig(
+              icon: Icons.edit_outlined,
+              label: 'Edit',
+              color: AppTheme.editActionBlue,
+              foregroundColor: Colors.white,
+              onTriggered: () => _showEditGoal(context, ref, goal),
+            ),
+            child: GoalCard(
+              goal: goal,
+              margin: EdgeInsets.zero,
+              onTap: () => _showGoalDetails(context, ref, goal),
+              onAddContribution: () => _showAddContribution(context, ref, goal),
+              onEdit: () => _showEditGoal(context, ref, goal),
+              onDelete: () => _confirmDelete(context, ref, goal),
+            ),
           ),
         );
       },
@@ -198,12 +219,8 @@ class _GoalsListView extends ConsumerWidget {
     );
   }
 
-  Future<void> _confirmDelete(
-    BuildContext context,
-    WidgetRef ref,
-    Goal goal,
-  ) async {
-    final confirmed = await showDialog<bool>(
+  Future<bool?> _confirmDeleteDialog(BuildContext context, Goal goal) {
+    return showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete Goal?'),
@@ -226,18 +243,34 @@ class _GoalsListView extends ConsumerWidget {
         ],
       ),
     );
+  }
 
-    if (confirmed == true) {
-      final goalService = ref.read(goalServiceProvider);
-      await goalService.deleteGoal(goal.id);
-      ref.invalidate(activeGoalsProvider);
-      ref.read(syncNotifierProvider.notifier).triggerSync();
+  Future<void> _deleteGoal(
+    BuildContext context,
+    WidgetRef ref,
+    Goal goal,
+  ) async {
+    final goalService = ref.read(goalServiceProvider);
+    await goalService.deleteGoal(goal.id);
+    ref.invalidate(activeGoalsProvider);
+    ref.read(syncNotifierProvider.notifier).triggerSync();
 
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Goal deleted')));
-      }
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Goal deleted')));
+    }
+  }
+
+  Future<void> _confirmDelete(
+    BuildContext context,
+    WidgetRef ref,
+    Goal goal,
+  ) async {
+    final confirmed = await _confirmDeleteDialog(context, goal);
+    if (confirmed == true && context.mounted) {
+      await _deleteGoal(context, ref, goal);
     }
   }
 
@@ -497,7 +530,8 @@ class _GoalDetailsSheet extends ConsumerWidget {
                               endAction: SwipeActionConfig(
                                 icon: Icons.edit_outlined,
                                 label: 'Edit',
-                                color: colorScheme.primary,
+                                color: AppTheme.editActionBlue,
+                                foregroundColor: Colors.white,
                                 onTriggered: () {
                                   if (!context.mounted) return;
                                   _showEditContributionDialog(

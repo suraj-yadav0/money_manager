@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/presentation/glass_widgets.dart';
+import '../../../core/presentation/swipe_action_row.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/icon_helper.dart';
 import '../providers/budget_provider.dart';
@@ -11,23 +12,33 @@ import '../providers/budget_provider.dart';
 class CategoryBudgetCard extends StatelessWidget {
   final CategoryBudgetStats stats;
   final VoidCallback? onEdit;
+  final Future<bool?> Function()? confirmDelete;
+  final VoidCallback? onDelete;
 
-  const CategoryBudgetCard({super.key, required this.stats, this.onEdit});
+  const CategoryBudgetCard({
+    super.key,
+    required this.stats,
+    this.onEdit,
+    this.confirmDelete,
+    this.onDelete,
+  });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final cardSurfaceColor = theme.cardTheme.color ??
+        (isDark ? AppTheme.bgSurfaceDark : AppTheme.bgSurfaceLight);
 
     final statusColor = _getStatusColor();
 
-    return GlassContainer(
-      child: InkWell(
-        onTap: onEdit,
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            children: [
+    final tile = InkWell(
+      onTap: onEdit,
+      borderRadius: BorderRadius.circular(18),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
               Row(
                 children: [
                   // Category icon
@@ -123,6 +134,43 @@ class CategoryBudgetCard extends StatelessWidget {
             ],
           ),
         ),
+      );
+
+    if (onEdit == null && onDelete == null) {
+      return GlassContainer(
+        clipContent: true,
+        padding: EdgeInsets.zero,
+        child: tile,
+      );
+    }
+
+    return GlassContainer(
+      clipContent: true,
+      padding: EdgeInsets.zero,
+      child: SwipeActionRow(
+        key: ValueKey('budget_cat_${stats.id}'),
+        borderRadius: BorderRadius.circular(18),
+        surfaceColor: cardSurfaceColor,
+        startAction: onDelete != null
+            ? SwipeActionConfig(
+                icon: Icons.delete_outline_rounded,
+                label: 'Delete',
+                color: theme.colorScheme.error,
+                dismissOnConfirm: true,
+                confirmAction: confirmDelete,
+                onTriggered: onDelete!,
+              )
+            : null,
+        endAction: onEdit != null
+            ? SwipeActionConfig(
+                icon: Icons.edit_outlined,
+                label: 'Edit',
+                color: AppTheme.editActionBlue,
+                foregroundColor: Colors.white,
+                onTriggered: onEdit!,
+              )
+            : null,
+        child: tile,
       ),
     );
   }

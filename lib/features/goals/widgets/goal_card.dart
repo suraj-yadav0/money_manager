@@ -13,6 +13,7 @@ class GoalCard extends StatelessWidget {
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;
   final bool showActions;
+  final EdgeInsetsGeometry? margin;
 
   const GoalCard({
     super.key,
@@ -22,6 +23,7 @@ class GoalCard extends StatelessWidget {
     this.onEdit,
     this.onDelete,
     this.showActions = true,
+    this.margin,
   });
 
   @override
@@ -44,6 +46,7 @@ class GoalCard extends StatelessWidget {
         : (isOnTrack ? colorScheme.primary : AppTheme.warning);
 
     return Card(
+      margin: margin,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
