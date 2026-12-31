@@ -21,7 +21,22 @@ import '../../budget/providers/budget_provider.dart';
 import '../../networth/providers/net_worth_providers.dart';
 
 class AllTransactionsScreen extends ConsumerStatefulWidget {
-  const AllTransactionsScreen({super.key});
+  final DateTime? initialMonth;
+  final bool clearMonthFilter;
+  final String? initialType;
+  final bool? initialHideExcludedInAll;
+  final String? initialCategoryName;
+  final Set<int>? initialCategoryIds;
+
+  const AllTransactionsScreen({
+    super.key,
+    this.initialMonth,
+    this.clearMonthFilter = false,
+    this.initialType,
+    this.initialHideExcludedInAll,
+    this.initialCategoryName,
+    this.initialCategoryIds,
+  });
 
   @override
   ConsumerState<AllTransactionsScreen> createState() =>
@@ -36,9 +51,41 @@ class _AllTransactionsScreenState extends ConsumerState<AllTransactionsScreen> {
   String _selectedType = 'all'; // 'all', 'expense', 'capital', 'income', 'recurring'
   bool _hideExcludedInAll = false;
   final Set<int> _selectedCategoryIds = {};
+  String? _pendingCategoryName;
+  bool _onlySavingsGoals = false;
   String? _selectedPaymentMode;
   String _sortBy = 'newest'; // 'newest', 'oldest', 'highest', 'lowest'
   bool _hideGestureTip = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.clearMonthFilter) {
+      _selectedMonth = null;
+    } else if (widget.initialMonth != null) {
+      _selectedMonth = DateTime(
+        widget.initialMonth!.year,
+        widget.initialMonth!.month,
+      );
+    }
+    if (widget.initialType != null) {
+      _selectedType = widget.initialType!;
+    }
+    if (widget.initialHideExcludedInAll != null) {
+      _hideExcludedInAll = widget.initialHideExcludedInAll!;
+    }
+    if (widget.initialCategoryIds != null) {
+      _selectedCategoryIds.addAll(widget.initialCategoryIds!);
+    }
+    final catName = widget.initialCategoryName?.trim();
+    if (catName != null && catName.isNotEmpty) {
+      if (catName == 'Savings Goals' || catName.contains('Savings Goals')) {
+        _onlySavingsGoals = true;
+      } else {
+        _pendingCategoryName = catName;
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -66,6 +113,8 @@ class _AllTransactionsScreenState extends ConsumerState<AllTransactionsScreen> {
       _selectedType = 'all';
       _hideExcludedInAll = false;
       _selectedCategoryIds.clear();
+      _pendingCategoryName = null;
+      _onlySavingsGoals = false;
       _selectedPaymentMode = null;
       _sortBy = 'newest';
       if (includeMonthReset) {
@@ -277,6 +326,8 @@ class _AllTransactionsScreenState extends ConsumerState<AllTransactionsScreen> {
           if (_selectedType != 'all' ||
               _hideExcludedInAll ||
               _selectedCategoryIds.isNotEmpty ||
+              _pendingCategoryName != null ||
+              _onlySavingsGoals ||
               _selectedPaymentMode != null ||
               _searchQuery.isNotEmpty ||
               _sortBy != 'newest')
@@ -358,11 +409,32 @@ class _AllTransactionsScreenState extends ConsumerState<AllTransactionsScreen> {
           }
           final sortedModes = availablePaymentModes.toList()..sort();
 
+          final resolvedPendingIds = <int>{};
+          if (_pendingCategoryName != null) {
+            final targetName = _pendingCategoryName!.toLowerCase();
+            for (final cat in categoryById.values) {
+              if (cat.name.toLowerCase() == targetName) {
+                resolvedPendingIds.add(cat.id);
+              }
+            }
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted || _pendingCategoryName == null) return;
+              setState(() {
+                _selectedCategoryIds.addAll(resolvedPendingIds);
+                _pendingCategoryName = null;
+              });
+            });
+          }
+          final effectiveCategoryIds = <int>{
+            ..._selectedCategoryIds,
+            ...resolvedPendingIds,
+          };
+
           final availableCategories = <Category>[];
-          for (final catId in {...monthCategoryIds, ..._selectedCategoryIds}) {
+          for (final catId in {...monthCategoryIds, ...effectiveCategoryIds}) {
             final cat = categoryById[catId];
             if (cat == null) continue;
-            if (!_selectedCategoryIds.contains(catId)) {
+            if (!effectiveCategoryIds.contains(catId)) {
               if (_selectedType == 'expense' &&
                   (cat.type == 'income' ||
                       TransactionClassifier.isCapitalCategory(cat))) {
@@ -409,8 +481,11 @@ class _AllTransactionsScreenState extends ConsumerState<AllTransactionsScreen> {
               return false;
             }
 
-            if (_selectedCategoryIds.isNotEmpty &&
-                !_selectedCategoryIds.contains(tx.categoryId)) {
+            if (_onlySavingsGoals && tx.goalId == null) {
+              return false;
+            }
+            if (effectiveCategoryIds.isNotEmpty &&
+                !effectiveCategoryIds.contains(tx.categoryId)) {
               return false;
             }
 
@@ -874,6 +949,20 @@ class _AllTransactionsScreenState extends ConsumerState<AllTransactionsScreen> {
                           },
                         ),
                       ],
+                      if (_onlySavingsGoals) ...[
+                        const SizedBox(width: 8),
+                        FilterChip(
+                          label: const Text('Savings Goals'),
+                          selected: true,
+                          avatar: const Icon(
+                            Icons.savings_outlined,
+                            size: 14,
+                          ),
+                          onSelected: (_) {
+                            setState(() => _onlySavingsGoals = false);
+                          },
+                        ),
+                      ],
                       ...availableCategories.map((cat) {
                         final isSelected =
                             _selectedCategoryIds.contains(cat.id);
@@ -1261,7 +1350,8 @@ class _AllTransactionsScreenState extends ConsumerState<AllTransactionsScreen> {
           endAction: SwipeActionConfig(
             icon: Icons.edit_outlined,
             label: 'Edit',
-            color: colorScheme.primary,
+            color: AppTheme.editActionBlue,
+            foregroundColor: Colors.white,
             onTriggered: () {
               if (!context.mounted) return;
               Navigator.of(context).push(

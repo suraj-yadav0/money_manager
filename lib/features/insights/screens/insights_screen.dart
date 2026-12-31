@@ -9,14 +9,26 @@ import '../../../core/presentation/glass_widgets.dart';
 import '../../../core/providers/app_state_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
+import '../../budget/providers/budget_provider.dart';
 import '../../dashboard/providers/analytics_providers.dart';
+import '../../dashboard/providers/dashboard_providers.dart';
 import '../../dashboard/widgets/cashflow_comparison_chart.dart';
 import '../../dashboard/widgets/weekday_velocity_chart.dart';
 import '../../transactions/screens/all_transactions_screen.dart';
+import '../../transactions/services/transaction_classifier.dart';
 import '../services/insights_engine.dart';
 
 class InsightsScreen extends ConsumerStatefulWidget {
-  const InsightsScreen({super.key});
+  final String? focusCategoryName;
+  final String focusTransactionType;
+  final DateTime? focusMonth;
+
+  const InsightsScreen({
+    super.key,
+    this.focusCategoryName,
+    this.focusTransactionType = 'expense',
+    this.focusMonth,
+  });
 
   @override
   ConsumerState<InsightsScreen> createState() => _InsightsScreenState();
@@ -24,10 +36,17 @@ class InsightsScreen extends ConsumerStatefulWidget {
 
 class _InsightsScreenState extends ConsumerState<InsightsScreen> {
   String _insightFilter = 'all'; // 'all', 'alerts', 'wealth'
+  late String? _activeFocusCategory = widget.focusCategoryName;
 
   @override
   Widget build(BuildContext context) {
     final reportAsync = ref.watch(financialHealthProvider);
+    final allTxAsync = _activeFocusCategory != null
+        ? ref.watch(allTransactionsProvider)
+        : const AsyncValue<List<TransactionWithCategory>>.data([]);
+    final budgetAsync = _activeFocusCategory != null
+        ? ref.watch(budgetStatsProvider)
+        : const AsyncValue<BudgetStats>.loading();
     final currencySymbol = ref.watch(currencyProvider);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -35,7 +54,9 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
     return GlassScaffold(
       appBar: AppBar(
         title: Text(
-          'Financial Intelligence',
+          _activeFocusCategory != null
+              ? '$_activeFocusCategory Insights'
+              : 'Financial Intelligence',
           style: GoogleFonts.outfit(fontWeight: FontWeight.w600),
         ),
       ),
@@ -44,16 +65,42 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
         error: (e, _) => Center(child: Text('Error: $e')),
         data: (report) {
           final filteredInsights = _filterInsights(report.insights);
+          final allTx = allTxAsync.maybeWhen(
+            data: (v) => v,
+            orElse: () => const <TransactionWithCategory>[],
+          );
+          final budgetStats = budgetAsync.maybeWhen(
+            data: (v) => v,
+            orElse: () => null,
+          );
 
           return RefreshIndicator(
             onRefresh: () async {
               ref.invalidate(financialHealthProvider);
               ref.invalidate(monthlyCashflowProvider);
               ref.invalidate(weekdayVelocityProvider);
+              if (_activeFocusCategory != null) {
+                ref.invalidate(allTransactionsProvider);
+                ref.invalidate(budgetStatsProvider);
+              }
             },
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
               children: [
+                if (_activeFocusCategory != null) ...[
+                  _CategoryFocusInsightCard(
+                    categoryName: _activeFocusCategory!,
+                    transactionType: widget.focusTransactionType,
+                    focusMonth: widget.focusMonth ?? DateTime.now(),
+                    allTransactions: allTx,
+                    budgetStats: budgetStats,
+                    currencySymbol: currencySymbol,
+                    onClearFocus: () =>
+                        setState(() => _activeFocusCategory = null),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+
                 // 1. Financial Health Score Gauge & 4 Pillars
                 _HealthScoreCard(
                   report: report,
@@ -115,6 +162,15 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
+                      if (_activeFocusCategory != null) ...[
+                        _FilterPill(
+                          label: _activeFocusCategory!,
+                          selected: _insightFilter == 'focus',
+                          onTap: () =>
+                              setState(() => _insightFilter = 'focus'),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       _FilterPill(
                         label: 'All (${report.insights.length})',
                         selected: _insightFilter == 'all',
@@ -172,6 +228,16 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
   }
 
   List<Insight> _filterInsights(List<Insight> list) {
+    if (_insightFilter == 'focus' && _activeFocusCategory != null) {
+      final needle = _activeFocusCategory!.toLowerCase();
+      return list
+          .where(
+            (i) =>
+                i.title.toLowerCase().contains(needle) ||
+                i.description.toLowerCase().contains(needle),
+          )
+          .toList();
+    }
     if (_insightFilter == 'alerts') {
       return list
           .where(
@@ -1133,3 +1199,347 @@ class _InsightCard extends ConsumerWidget {
     }
   }
 }
+
+class _CategoryFocusInsightCard extends StatelessWidget {
+  final String categoryName;
+  final String transactionType;
+  final DateTime focusMonth;
+  final List<TransactionWithCategory> allTransactions;
+  final BudgetStats? budgetStats;
+  final String currencySymbol;
+  final VoidCallback onClearFocus;
+
+  const _CategoryFocusInsightCard({
+    required this.categoryName,
+    required this.transactionType,
+    required this.focusMonth,
+    required this.allTransactions,
+    required this.budgetStats,
+    required this.currencySymbol,
+    required this.onClearFocus,
+  });
+
+  bool _matchesCategory(TransactionWithCategory item) {
+    final target = categoryName.trim().toLowerCase();
+    if (target == 'savings goals' || target.contains('savings goals')) {
+      return item.transaction.goalId != null;
+    }
+    return (item.category?.name ?? '').trim().toLowerCase() == target;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final targetMonth = DateTime(focusMonth.year, focusMonth.month);
+    final prevMonth = DateTime(focusMonth.year, focusMonth.month - 1);
+
+    final matchingAll = allTransactions.where(_matchesCategory).toList();
+    final monthMatches = matchingAll
+        .where(
+          (t) =>
+              t.transaction.timestamp.year == targetMonth.year &&
+              t.transaction.timestamp.month == targetMonth.month,
+        )
+        .toList();
+    final prevMatches = matchingAll
+        .where(
+          (t) =>
+              t.transaction.timestamp.year == prevMonth.year &&
+              t.transaction.timestamp.month == prevMonth.month,
+        )
+        .toList();
+
+    final monthTotal = monthMatches.fold<double>(
+      0,
+      (sum, t) => sum + t.transaction.amount,
+    );
+    final prevTotal = prevMatches.fold<double>(
+      0,
+      (sum, t) => sum + t.transaction.amount,
+    );
+
+    // Total period outflow/inflow for share percentage calculation
+    final periodBasis = allTransactions
+        .where(
+          (t) =>
+              t.transaction.timestamp.year == targetMonth.year &&
+              t.transaction.timestamp.month == targetMonth.month &&
+              t.transaction.type == transactionType &&
+              (transactionType == 'income' ||
+                  TransactionClassifier.isConsumptionExpense(
+                    t.transaction,
+                    t.category,
+                  )),
+        )
+        .fold<double>(0, (s, t) => s + t.transaction.amount);
+
+    final sharePct =
+        periodBasis > 0 ? (monthTotal / periodBasis * 100).clamp(0, 100) : 0.0;
+    final avgAmount =
+        monthMatches.isEmpty ? 0.0 : monthTotal / monthMatches.length;
+    final peakTx = monthMatches.isEmpty
+        ? null
+        : monthMatches.reduce(
+            (a, b) =>
+                a.transaction.amount >= b.transaction.amount ? a : b,
+          );
+
+    final momDeltaPct = prevTotal > 0
+        ? ((monthTotal - prevTotal) / prevTotal * 100)
+        : null;
+
+    CategoryBudgetStats? matchedBudget;
+    if (budgetStats != null) {
+      final target = categoryName.trim().toLowerCase();
+      for (final b in budgetStats!.categoryStats) {
+        if (b.name.trim().toLowerCase() == target) {
+          matchedBudget = b;
+          break;
+        }
+      }
+    }
+
+    final isSavingsGoal = categoryName.toLowerCase().contains('savings goals');
+    final isCapitalOrGoal = isSavingsGoal ||
+        (matchingAll.isNotEmpty &&
+            TransactionClassifier.isCapitalAllocation(
+              matchingAll.first.transaction,
+              matchingAll.first.category,
+            ));
+    final ledgerType = transactionType == 'income'
+        ? 'income'
+        : isCapitalOrGoal
+            ? 'capital'
+            : 'all';
+
+    String takeaway;
+    if (matchedBudget != null && matchedBudget.budget > 0) {
+      final pct = (matchedBudget.percentUsed * 100).round();
+      takeaway = matchedBudget.isOverBudget
+          ? '$categoryName is over its monthly budget by ${Formatters.currency(matchedBudget.spent - matchedBudget.budget, symbol: currencySymbol)} ($pct% used).'
+          : '$categoryName has used $pct% of its ${Formatters.compactCurrency(matchedBudget.budget, symbol: currencySymbol)} monthly cap (${Formatters.compactCurrency(matchedBudget.remaining, symbol: currencySymbol)} remaining).';
+    } else if (momDeltaPct != null) {
+      final absPct = momDeltaPct.abs().toStringAsFixed(0);
+      takeaway = momDeltaPct >= 0
+          ? '$categoryName is up $absPct% vs ${Formatters.month(prevMonth)} across ${monthMatches.length} entries.'
+          : '$categoryName is down $absPct% vs ${Formatters.month(prevMonth)} (${Formatters.compactCurrency(prevTotal - monthTotal, symbol: currencySymbol)} lower).';
+    } else if (monthMatches.isNotEmpty) {
+      takeaway =
+          '${monthMatches.length} ${monthMatches.length == 1 ? 'entry' : 'entries'} recorded in $categoryName during ${Formatters.month(targetMonth)}${sharePct > 0 ? ' (${sharePct.toStringAsFixed(1)}% of monthly ${transactionType == 'income' ? 'inflow' : 'spend'})' : ''}.';
+    } else {
+      takeaway =
+          'No entries logged for $categoryName in ${Formatters.month(targetMonth)}.';
+    }
+
+    return GlassContainer(
+      padding: const EdgeInsets.all(16),
+      borderRadius: 20,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: colorScheme.primary.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  Icons.insights_rounded,
+                  size: 20,
+                  color: colorScheme.primary,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '$categoryName Deep Dive',
+                      style: GoogleFonts.outfit(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      Formatters.month(targetMonth),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Clear category focus',
+                icon: const Icon(Icons.close_rounded, size: 18),
+                onPressed: onClearFocus,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _FocusStatTile(
+                label: 'Month Total',
+                value: Formatters.compactCurrency(
+                  monthTotal,
+                  symbol: currencySymbol,
+                ),
+                sub:
+                    '${monthMatches.length} tx${sharePct > 0 ? ' • ${sharePct.toStringAsFixed(0)}%' : ''}',
+                accent: transactionType == 'income'
+                    ? AppTheme.incomeGreen
+                    : colorScheme.primary,
+              ),
+              _FocusStatTile(
+                label: 'MoM Trend',
+                value: momDeltaPct == null
+                    ? '—'
+                    : '${momDeltaPct >= 0 ? '+' : ''}${momDeltaPct.toStringAsFixed(0)}%',
+                sub: prevTotal > 0
+                    ? 'Prev ${Formatters.compactCurrency(prevTotal, symbol: currencySymbol)}'
+                    : 'No prior month',
+                accent: momDeltaPct == null
+                    ? colorScheme.onSurfaceVariant
+                    : (transactionType == 'income'
+                        ? (momDeltaPct >= 0
+                            ? AppTheme.incomeGreen
+                            : AppTheme.expenseRed)
+                        : (momDeltaPct <= 0
+                            ? AppTheme.incomeGreen
+                            : AppTheme.expenseRed)),
+              ),
+              _FocusStatTile(
+                label: 'Avg / Peak',
+                value: Formatters.compactCurrency(
+                  avgAmount,
+                  symbol: currencySymbol,
+                ),
+                sub: peakTx != null
+                    ? 'Peak ${Formatters.compactCurrency(peakTx.transaction.amount, symbol: currencySymbol)}'
+                    : 'No entries',
+                accent: AppTheme.chakraBlue,
+              ),
+              if (matchedBudget != null && matchedBudget.budget > 0)
+                _FocusStatTile(
+                  label: 'Budget Cap',
+                  value: '${(matchedBudget.percentUsed * 100).round()}%',
+                  sub: Formatters.compactCurrency(
+                    matchedBudget.budget,
+                    symbol: currencySymbol,
+                  ),
+                  accent: matchedBudget.isOverBudget
+                      ? AppTheme.expenseRed
+                      : matchedBudget.isNearLimit
+                          ? AppTheme.warningAmber
+                          : AppTheme.incomeGreen,
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(11),
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerHighest.withAlpha(65),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              takeaway,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colorScheme.onSurface,
+                height: 1.35,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.tonalIcon(
+              icon: const Icon(Icons.receipt_long_rounded, size: 17),
+              label: const Text('View Category Transactions'),
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => AllTransactionsScreen(
+                      initialMonth: targetMonth,
+                      initialType: ledgerType,
+                      initialCategoryName: categoryName,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FocusStatTile extends StatelessWidget {
+  final String label;
+  final String value;
+  final String sub;
+  final Color accent;
+
+  const _FocusStatTile({
+    required this.label,
+    required this.value,
+    required this.sub,
+    required this.accent,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return Container(
+      constraints: const BoxConstraints(minWidth: 100),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: accent.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+              fontSize: 10.5,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: GoogleFonts.outfit(
+              fontSize: 14.5,
+              fontWeight: FontWeight.w700,
+              color: accent,
+            ),
+          ),
+          Text(
+            sub,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+              fontSize: 10,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+

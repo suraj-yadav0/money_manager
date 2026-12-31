@@ -9,6 +9,8 @@ import '../../../core/providers/app_state_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../providers/analytics_providers.dart';
+import '../providers/dashboard_providers.dart';
+import 'chart_drilldown_sheet.dart';
 
 /// Multi-series 6-month grouped bar chart comparing Income, Living Spend, and
 /// Capital Allocations (Savings & Investments), with MoM and savings-rate KPIs.
@@ -229,6 +231,67 @@ class CashflowComparisonChart extends ConsumerWidget {
                   ),
                   barTouchData: BarTouchData(
                     enabled: true,
+                    touchCallback: (event, response) {
+                      if (event is FlTapUpEvent && response?.spot != null) {
+                        final groupIndex =
+                            response!.spot!.touchedBarGroupIndex;
+                        final rodIndex = response.spot!.touchedRodDataIndex;
+                        if (groupIndex < 0 || groupIndex >= points.length) {
+                          return;
+                        }
+                        final pt = points[groupIndex];
+                        final monthStart =
+                            DateTime(pt.month.year, pt.month.month, 1);
+                        final monthEnd = DateTime(
+                          pt.month.year,
+                          pt.month.month + 1,
+                          0,
+                          23,
+                          59,
+                          59,
+                          999,
+                        );
+
+                        final String type;
+                        final String title;
+                        final Color accent;
+                        final bool excludeNonConsumption;
+                        final bool onlyCapital;
+
+                        if (rodIndex == 0) {
+                          type = 'income';
+                          title = '${pt.fullLabel} · Income';
+                          accent = AppTheme.incomeGreen;
+                          excludeNonConsumption = false;
+                          onlyCapital = false;
+                        } else if (hasCapital && rodIndex == 2) {
+                          type = 'expense';
+                          title = '${pt.fullLabel} · Saved & Invested';
+                          accent = AppTheme.chakraBlue;
+                          excludeNonConsumption = false;
+                          onlyCapital = true;
+                        } else {
+                          type = 'expense';
+                          title = '${pt.fullLabel} · Consumption Spend';
+                          accent = AppTheme.expenseRed;
+                          excludeNonConsumption = true;
+                          onlyCapital = false;
+                        }
+
+                        showChartDrillDown(
+                          context,
+                          params: DrillDownParams(
+                            start: monthStart,
+                            end: monthEnd,
+                            transactionType: type,
+                            excludeNonConsumption: excludeNonConsumption,
+                            onlyCapitalAllocations: onlyCapital,
+                          ),
+                          title: title,
+                          color: accent,
+                        );
+                      }
+                    },
                     touchTooltipData: BarTouchTooltipData(
                       fitInsideHorizontally: true,
                       fitInsideVertically: true,

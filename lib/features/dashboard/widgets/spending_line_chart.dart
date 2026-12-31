@@ -482,7 +482,8 @@ class _SpendingLineChartState extends ConsumerState<SpendingLineChart> {
     final db = ref.read(databaseProvider);
 
     DateTime effectiveEnd = end;
-    final todayEnd = DateTime.now();
+    final now = DateTime.now();
+    final todayEnd = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
     if (effectiveEnd.isAfter(todayEnd)) {
       effectiveEnd = todayEnd;
     }

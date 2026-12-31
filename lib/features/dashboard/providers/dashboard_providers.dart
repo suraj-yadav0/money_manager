@@ -460,6 +460,7 @@ class DrillDownParams {
   /// Transaction type: 'expense' or 'income'
   final String transactionType;
   final bool excludeNonConsumption;
+  final bool onlyCapitalAllocations;
 
   const DrillDownParams({
     this.categoryName,
@@ -469,6 +470,7 @@ class DrillDownParams {
     required this.end,
     required this.transactionType,
     this.excludeNonConsumption = true,
+    this.onlyCapitalAllocations = false,
   });
 
   @override
@@ -481,7 +483,8 @@ class DrillDownParams {
           start == other.start &&
           end == other.end &&
           transactionType == other.transactionType &&
-          excludeNonConsumption == other.excludeNonConsumption;
+          excludeNonConsumption == other.excludeNonConsumption &&
+          onlyCapitalAllocations == other.onlyCapitalAllocations;
 
   @override
   int get hashCode => Object.hash(
@@ -492,6 +495,7 @@ class DrillDownParams {
     end,
     transactionType,
     excludeNonConsumption,
+    onlyCapitalAllocations,
   );
 }
 
@@ -544,7 +548,14 @@ final drillDownTransactionsProvider =
                 t.transaction.timestamp.weekday != params.weekday) {
               return false;
             }
-            if (params.excludeNonConsumption &&
+            if (params.onlyCapitalAllocations) {
+              if (!TransactionClassifier.isExcludedFromExpenses(
+                t.transaction,
+                t.category,
+              )) {
+                return false;
+              }
+            } else if (params.excludeNonConsumption &&
                 params.transactionType == 'expense' &&
                 params.categoryName == null &&
                 TransactionClassifier.isExcludedFromExpenses(
