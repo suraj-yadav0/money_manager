@@ -1,16 +1,17 @@
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/database/database.dart';
 import '../../../core/presentation/glass_widgets.dart';
+import '../../../core/presentation/swipe_action_row.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/providers/app_state_provider.dart';
 import '../../settings/screens/settings_screen.dart';
 import '../providers/net_worth_providers.dart';
 import '../widgets/add_asset_sheet.dart';
+import '../widgets/net_worth_analytics_card.dart';
 
 class NetWorthScreen extends ConsumerWidget {
   const NetWorthScreen({super.key});
@@ -75,6 +76,21 @@ class NetWorthScreen extends ConsumerWidget {
                 error: (_, _) => const SizedBox.shrink(),
                 data: (data) =>
                     _BreakdownRow(data: data, currencySymbol: currencySymbol),
+              ),
+              const SizedBox(height: 20),
+
+              // Wealth & Cashflow Analytics Charts
+              netWorthAsync.when(
+                loading: () => const SizedBox(
+                  height: 240,
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+                error: (_, _) => const SizedBox.shrink(),
+                data: (data) => NetWorthAnalyticsCard(
+                  data: data,
+                  months: monthlyAsync.value ?? const [],
+                  assets: assetsAsync.value ?? const [],
+                ),
               ),
               const SizedBox(height: 28),
 
@@ -186,67 +202,47 @@ class NetWorthScreen extends ConsumerWidget {
                   return Column(
                     children: filtered
                         .map(
-                          (asset) => _AssetCard(
-                            asset: asset,
-                            currencySymbol: currencySymbol,
-                            onTap: () =>
-                                _showAddAssetSheet(context, ref, asset: asset),
+                          (asset) => Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: SwipeActionRow(
+                              key: ValueKey('asset_row_${asset.id}'),
+                              borderRadius: BorderRadius.circular(18),
+                              wrapForegroundInSurface: false,
+                              startAction: SwipeActionConfig(
+                                icon: Icons.delete_outline_rounded,
+                                label: 'Delete',
+                                color: colorScheme.error,
+                                dismissOnConfirm: true,
+                                confirmAction: () =>
+                                    _confirmDeleteAsset(context, asset),
+                                onTriggered: () =>
+                                    _deleteAsset(context, ref, asset),
+                              ),
+                              endAction: SwipeActionConfig(
+                                icon: Icons.edit_outlined,
+                                label: 'Edit',
+                                color: AppTheme.editActionBlue,
+                                foregroundColor: Colors.white,
+                                onTriggered: () => _showAddAssetSheet(
+                                  context,
+                                  ref,
+                                  asset: asset,
+                                ),
+                              ),
+                              child: _AssetCard(
+                                asset: asset,
+                                currencySymbol: currencySymbol,
+                                margin: EdgeInsets.zero,
+                                onTap: () => _showAddAssetSheet(
+                                  context,
+                                  ref,
+                                  asset: asset,
+                                ),
+                              ),
+                            ),
                           ),
                         )
                         .toList(),
-                  );
-                },
-              ),
-              const SizedBox(height: 28),
-
-              // Monthly Trend Chart
-              Text(
-                'Net Worth Trend',
-                style: GoogleFonts.outfit(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 12),
-              monthlyAsync.when(
-                loading: () => const SizedBox(
-                  height: 250,
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-                error: (e, _) => SizedBox(
-                  height: 250,
-                  child: Center(child: Text('Error: $e')),
-                ),
-                data: (months) {
-                  if (months.isEmpty) {
-                    return SizedBox(
-                      height: 200,
-                      child: Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.show_chart,
-                              size: 48,
-                              color: colorScheme.onSurfaceVariant.withAlpha(
-                                100,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              'No data yet',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }
-                  return _NetWorthChart(
-                    months: months,
-                    currencySymbol: currencySymbol,
                   );
                 },
               ),
@@ -315,6 +311,52 @@ class NetWorthScreen extends ConsumerWidget {
         ref.invalidate(assetsProvider);
       }
     });
+  }
+
+  Future<bool?> _confirmDeleteAsset(BuildContext context, Asset asset) {
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete Asset?'),
+        content: Text(
+          'Are you sure you want to delete "${asset.name}"?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _deleteAsset(
+    BuildContext context,
+    WidgetRef ref,
+    Asset asset,
+  ) async {
+    final db = ref.read(databaseProvider);
+    await (db.delete(db.assets)..where((t) => t.id.equals(asset.id))).go();
+    ref.invalidate(netWorthProvider);
+    ref.invalidate(assetsProvider);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${asset.name} deleted'),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
   }
 
   Widget _buildLoadingCard(BuildContext context) {
@@ -401,11 +443,13 @@ class _AssetCard extends StatelessWidget {
   final Asset asset;
   final String currencySymbol;
   final VoidCallback onTap;
+  final EdgeInsetsGeometry margin;
 
   const _AssetCard({
     required this.asset,
     required this.currencySymbol,
     required this.onTap,
+    this.margin = const EdgeInsets.only(bottom: 8),
   });
 
   @override
@@ -413,10 +457,11 @@ class _AssetCard extends StatelessWidget {
     final type = AssetType.fromKey(asset.type);
 
     return Card(
-      margin: const EdgeInsets.only(bottom: 8),
+      margin: margin,
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(18),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Row(
@@ -727,228 +772,6 @@ class _StatMiniCard extends StatelessWidget {
   }
 }
 
-// ─── Net Worth Chart ───────────────────────────────────────────────────────────
-
-class _NetWorthChart extends StatelessWidget {
-  final List<MonthlyNetWorth> months;
-  final String currencySymbol;
-
-  const _NetWorthChart({required this.months, required this.currencySymbol});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final gridColor = isDark
-        ? Colors.white.withAlpha(20)
-        : Colors.black.withAlpha(15);
-    final labelColor = isDark
-        ? Colors.white.withAlpha(130)
-        : Colors.black.withAlpha(130);
-
-    final spots = months.asMap().entries.map((e) {
-      return FlSpot(e.key.toDouble(), e.value.cumulativeNetWorth);
-    }).toList();
-
-    final maxY = spots.map((s) => s.y).reduce((a, b) => a > b ? a : b);
-    final minY = spots.map((s) => s.y).reduce((a, b) => a < b ? a : b);
-    final spanY = (maxY - minY).abs();
-    final padding = spanY > 0 ? spanY * 0.15 : (maxY.abs() > 0 ? maxY.abs() * 0.15 : 100.0);
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 20, 16, 12),
-        child: SizedBox(
-          height: 250,
-          child: LineChart(
-            LineChartData(
-              gridData: FlGridData(
-                show: true,
-                drawVerticalLine: false,
-                horizontalInterval: _calculateInterval(spanY > 0 ? spanY : padding * 2),
-                getDrawingHorizontalLine: (value) =>
-                    FlLine(color: gridColor, strokeWidth: 1),
-              ),
-              titlesData: FlTitlesData(
-                leftTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    reservedSize: 56,
-                    getTitlesWidget: (value, meta) => Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: Text(
-                        _formatShortCurrency(value, currencySymbol),
-                        style: GoogleFonts.inter(
-                          fontSize: 10,
-                          color: labelColor,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                bottomTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    interval: _bottomInterval(months.length),
-                    getTitlesWidget: (value, meta) {
-                      final index = value.toInt();
-                      if (index < 0 || index >= months.length) {
-                        return const SizedBox.shrink();
-                      }
-                      return Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          _shortMonth(months[index].month),
-                          style: GoogleFonts.inter(
-                            fontSize: 10,
-                            color: labelColor,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-                rightTitles: const AxisTitles(
-                  sideTitles: SideTitles(showTitles: false),
-                ),
-                topTitles: const AxisTitles(
-                  sideTitles: SideTitles(showTitles: false),
-                ),
-              ),
-              borderData: FlBorderData(show: false),
-              minX: 0,
-              maxX: (months.length > 1 ? months.length - 1 : 1).toDouble(),
-              minY: minY - padding,
-              maxY: maxY + padding,
-              lineBarsData: [
-                LineChartBarData(
-                  spots: spots,
-                  isCurved: true,
-                  curveSmoothness: 0.3,
-                  color: theme.colorScheme.primary,
-                  barWidth: 3,
-                  isStrokeCapRound: true,
-                  dotData: FlDotData(
-                    show: months.length <= 12,
-                    getDotPainter: (spot, percent, bar, index) =>
-                        FlDotCirclePainter(
-                          radius: 4,
-                          color: theme.colorScheme.primary,
-                          strokeWidth: 2,
-                          strokeColor: Colors.white,
-                        ),
-                  ),
-                  belowBarData: BarAreaData(
-                    show: true,
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        theme.colorScheme.primary.withAlpha(76),
-                        theme.colorScheme.primary.withAlpha(0),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-              lineTouchData: LineTouchData(
-                touchTooltipData: LineTouchTooltipData(
-                  getTooltipItems: (spots) {
-                    return spots.map((spot) {
-                      final m = months[spot.x.toInt()];
-                      return LineTooltipItem(
-                        '${_monthName(m.month)}\n',
-                        GoogleFonts.inter(
-                          fontSize: 12,
-                          color: Colors.white.withAlpha(180),
-                        ),
-                        children: [
-                          TextSpan(
-                            text: Formatters.currency(
-                              m.cumulativeNetWorth,
-                              symbol: currencySymbol,
-                            ),
-                            style: GoogleFonts.outfit(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ],
-                      );
-                    }).toList();
-                  },
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  double _calculateInterval(double range) {
-    if (range <= 0) return 1000;
-    if (range < 5000) return 1000;
-    if (range < 20000) return 5000;
-    if (range < 100000) return 20000;
-    if (range < 500000) return 100000;
-    return 200000;
-  }
-
-  double _bottomInterval(int count) {
-    if (count <= 6) return 1;
-    if (count <= 12) return 2;
-    return (count / 6).ceilToDouble();
-  }
-
-  String _formatShortCurrency(double value, String symbol) {
-    if (value.abs() >= 100000) {
-      return '$symbol${(value / 100000).toStringAsFixed(1)}L';
-    }
-    if (value.abs() >= 1000) {
-      return '$symbol${(value / 1000).toStringAsFixed(1)}K';
-    }
-    return '$symbol${value.toStringAsFixed(0)}';
-  }
-
-  String _shortMonth(DateTime m) {
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return months[m.month - 1];
-  }
-
-  String _monthName(DateTime m) {
-    const months = [
-      'January',
-      'February',
-      'March',
-      'April',
-      'May',
-      'June',
-      'July',
-      'August',
-      'September',
-      'October',
-      'November',
-      'December',
-    ];
-    return '${months[m.month - 1]} ${m.year}';
-  }
-}
-
 // ─── Month Card ────────────────────────────────────────────────────────────────
 
 class _MonthCard extends StatelessWidget {
@@ -986,13 +809,18 @@ class _MonthCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  '${monthNames[month.month.month - 1]} ${month.month.year}',
-                  style: GoogleFonts.outfit(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
+                Expanded(
+                  child: Text(
+                    '${monthNames[month.month.month - 1]} ${month.month.year}',
+                    style: GoogleFonts.outfit(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -1030,6 +858,7 @@ class _MonthCard extends StatelessWidget {
                     color: AppTheme.incomeGreen,
                   ),
                 ),
+                const SizedBox(width: 6),
                 Expanded(
                   child: _MiniStat(
                     label: 'Expenses',
@@ -1040,6 +869,7 @@ class _MonthCard extends StatelessWidget {
                     color: AppTheme.expenseRed,
                   ),
                 ),
+                const SizedBox(width: 6),
                 Expanded(
                   child: _MiniStat(
                     label: 'Net Worth',
@@ -1083,7 +913,14 @@ class _MiniStat extends StatelessWidget {
               decoration: BoxDecoration(color: color, shape: BoxShape.circle),
             ),
             const SizedBox(width: 4),
-            Text(label, style: Theme.of(context).textTheme.bodySmall),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 2),

@@ -9,13 +9,20 @@ import 'package:money_manager/core/database/database.dart';
 import 'package:money_manager/core/providers/app_state_provider.dart';
 import 'package:money_manager/core/theme/app_theme.dart';
 import 'package:money_manager/features/budget/providers/budget_provider.dart';
+import 'package:money_manager/features/budget/widgets/budget_analytics_card.dart';
 import 'package:money_manager/features/budget/widgets/budget_summary_card.dart';
 import 'package:money_manager/features/dashboard/providers/analytics_providers.dart';
+import 'package:money_manager/features/dashboard/providers/dashboard_providers.dart';
 import 'package:money_manager/features/dashboard/widgets/analytics_card.dart';
 import 'package:money_manager/features/dashboard/widgets/cashflow_comparison_chart.dart';
+import 'package:money_manager/features/dashboard/widgets/chart_drilldown_sheet.dart';
 import 'package:money_manager/features/dashboard/widgets/weekday_velocity_chart.dart';
 import 'package:money_manager/features/insights/screens/insights_screen.dart';
 import 'package:money_manager/features/insights/services/insights_engine.dart';
+import 'package:money_manager/features/networth/screens/net_worth_screen.dart';
+import 'package:money_manager/features/networth/widgets/net_worth_analytics_card.dart';
+import 'package:money_manager/features/transactions/screens/add_transaction_screen.dart';
+import 'package:money_manager/features/transactions/screens/all_transactions_screen.dart';
 
 void main() {
   GoogleFonts.config.allowRuntimeFetching = false;
@@ -271,7 +278,7 @@ void main() {
             amount: 2500,
             type: 'expense',
             categoryId: food.id,
-            timestamp: DateTime(now.year, now.month, now.day, 12),
+            timestamp: DateTime(now.year, now.month, now.day, 1),
             note: const Value('Lunch'),
           ),
         );
@@ -280,7 +287,7 @@ void main() {
             amount: 4200,
             type: 'expense',
             categoryId: shopping.id,
-            timestamp: DateTime(now.year, now.month, now.day, 18),
+            timestamp: DateTime(now.year, now.month, now.day, 2),
             note: const Value('Shoes'),
           ),
         );
@@ -460,6 +467,599 @@ void main() {
 
         expect(find.textContaining('budget used'), findsOneWidget);
         expect(find.textContaining('Month elapsed:'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(milliseconds: 50));
+      },
+    );
+
+    testWidgets(
+      'BudgetAnalyticsCard switches cleanly between vs Actual (All & At Risk) and Pool Allocation donut',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final budgetStats = BudgetStats(
+          totalBudget: 25000,
+          totalSpent: 21500,
+          daysRemaining: 8,
+          categoryStats: [
+            CategoryBudgetStats(
+              id: 1,
+              name: 'Food & Dining',
+              icon: 'restaurant',
+              budget: 8000,
+              spent: 9200, // over budget
+            ),
+            CategoryBudgetStats(
+              id: 2,
+              name: 'Shopping',
+              icon: 'shopping_bag',
+              budget: 7000,
+              spent: 6000, // near limit (85%)
+            ),
+            CategoryBudgetStats(
+              id: 3,
+              name: 'Transport',
+              icon: 'directions_car',
+              budget: 5000,
+              spent: 3300, // safe
+            ),
+            CategoryBudgetStats(
+              id: 4,
+              name: 'Utilities',
+              icon: 'bolt',
+              budget: 5000,
+              spent: 3000, // safe
+            ),
+          ],
+          periodLabel: 'This Month',
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              userSettingsProvider.overrideWith((ref) => Stream.value(null)),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.darkTheme,
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: BudgetAnalyticsCard(stats: budgetStats),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Budget Analytics'), findsOneWidget);
+        expect(find.text('All (4)'), findsOneWidget);
+        expect(find.text('At Risk (2)'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('At Risk (2)'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('Pool'));
+        await tester.pumpAndSettle();
+        expect(find.text('Budget Pool'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(milliseconds: 50));
+      },
+    );
+
+    testWidgets(
+      'NetWorthScreen renders NetWorthAnalyticsCard Trajectory, Asset Mix, Solvency, and Cashflow charts cleanly',
+      (tester) async {
+        final salary = await categoryByName('Salary', type: 'income');
+        final food = await categoryByName('Food & Dining', type: 'expense');
+        final now = DateTime.now();
+
+        await db.into(db.transactions).insert(
+          TransactionsCompanion.insert(
+            amount: 90000,
+            type: 'income',
+            categoryId: salary.id,
+            timestamp: DateTime(now.year, now.month - 1, 5),
+          ),
+        );
+        await db.into(db.transactions).insert(
+          TransactionsCompanion.insert(
+            amount: 35000,
+            type: 'expense',
+            categoryId: food.id,
+            timestamp: DateTime(now.year, now.month - 1, 14),
+          ),
+        );
+        await db.into(db.transactions).insert(
+          TransactionsCompanion.insert(
+            amount: 95000,
+            type: 'income',
+            categoryId: salary.id,
+            timestamp: DateTime(now.year, now.month, 5),
+          ),
+        );
+        await db.into(db.transactions).insert(
+          TransactionsCompanion.insert(
+            amount: 28000,
+            type: 'expense',
+            categoryId: food.id,
+            timestamp: DateTime(now.year, now.month, 10),
+          ),
+        );
+
+        await db.into(db.assets).insert(
+          AssetsCompanion.insert(
+            name: 'Index Portfolio',
+            type: 'investment',
+            value: 350000,
+            isLiability: const Value(false),
+          ),
+        );
+        await db.into(db.assets).insert(
+          AssetsCompanion.insert(
+            name: 'Emergency Savings',
+            type: 'savings',
+            value: 150000,
+            isLiability: const Value(false),
+          ),
+        );
+        await db.into(db.assets).insert(
+          AssetsCompanion.insert(
+            name: 'Auto Loan',
+            type: 'loan',
+            value: 80000,
+            isLiability: const Value(true),
+          ),
+        );
+
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              databaseProvider.overrideWithValue(db),
+              userSettingsProvider.overrideWith((ref) => Stream.value(null)),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.darkTheme,
+              home: const NetWorthScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(NetWorthAnalyticsCard), findsOneWidget);
+        expect(find.text('Wealth & Cashflow Analytics'), findsOneWidget);
+        expect(find.text('1Y'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('1Y'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // Switch to Asset Mix -> Asset Classes & Solvency Ratio
+        await tester.tap(find.text('Asset Mix'));
+        await tester.pumpAndSettle();
+        expect(find.text('Asset Classes'), findsOneWidget);
+        expect(find.text('Solvency Ratio'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('Solvency Ratio'));
+        await tester.pumpAndSettle();
+        expect(find.text('Debt Ratio'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Switch to Cashflow
+        await tester.tap(find.text('Cashflow'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Surplus Months'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(milliseconds: 50));
+      },
+    );
+
+    test(
+      'drillDownTransactionsProvider supports onlyCapitalAllocations for savings/investment bars',
+      () async {
+        final salary = await categoryByName('Salary', type: 'income');
+        final food = await categoryByName('Food & Dining', type: 'expense');
+        final invest = await categoryByName('Investments', type: 'expense');
+        final now = DateTime.now();
+
+        await db.into(db.transactions).insert(
+          TransactionsCompanion.insert(
+            amount: 80000,
+            type: 'income',
+            categoryId: salary.id,
+            note: const Value('Monthly Salary'),
+            timestamp: DateTime(now.year, now.month, 2),
+          ),
+        );
+        await db.into(db.transactions).insert(
+          TransactionsCompanion.insert(
+            amount: 1200,
+            type: 'expense',
+            categoryId: food.id,
+            note: const Value('Lunch'),
+            timestamp: DateTime(now.year, now.month, 4),
+          ),
+        );
+        await db.into(db.transactions).insert(
+          TransactionsCompanion.insert(
+            amount: 15000,
+            type: 'expense',
+            categoryId: invest.id,
+            note: const Value('Index SIP'),
+            timestamp: DateTime(now.year, now.month, 6),
+          ),
+        );
+
+        final container = ProviderContainer(
+          overrides: [databaseProvider.overrideWithValue(db)],
+        );
+        addTearDown(container.dispose);
+
+        final monthStart = DateTime(now.year, now.month, 1);
+        final monthEnd =
+            DateTime(now.year, now.month + 1, 0, 23, 59, 59, 999);
+
+        final consumption = await container.read(
+          drillDownTransactionsProvider(
+            DrillDownParams(
+              start: monthStart,
+              end: monthEnd,
+              transactionType: 'expense',
+              excludeNonConsumption: true,
+            ),
+          ).future,
+        );
+        expect(consumption.map((e) => e.transaction.note), ['Lunch']);
+
+        final capitalOnly = await container.read(
+          drillDownTransactionsProvider(
+            DrillDownParams(
+              start: monthStart,
+              end: monthEnd,
+              transactionType: 'expense',
+              excludeNonConsumption: false,
+              onlyCapitalAllocations: true,
+            ),
+          ).future,
+        );
+        expect(capitalOnly.map((e) => e.transaction.note), ['Index SIP']);
+      },
+    );
+
+    testWidgets(
+      'ChartDrillDownSheet shows mini-insights and deep-links to filtered AllTransactionsScreen, InsightsScreen, and AddTransactionScreen',
+      (tester) async {
+        final food = await categoryByName('Food & Dining', type: 'expense');
+        final transport = await categoryByName('Transport', type: 'expense');
+        final now = DateTime.now();
+
+        await (db.update(db.categories)
+              ..where((c) => c.id.equals(food.id)))
+            .write(const CategoriesCompanion(monthlyBudget: Value(5000)));
+
+        await db.into(db.transactions).insert(
+          TransactionsCompanion.insert(
+            amount: 1800,
+            type: 'expense',
+            categoryId: food.id,
+            note: const Value('Team Dinner'),
+            timestamp: DateTime(now.year, now.month, 5, 19, 30),
+          ),
+        );
+        await db.into(db.transactions).insert(
+          TransactionsCompanion.insert(
+            amount: 600,
+            type: 'expense',
+            categoryId: food.id,
+            note: const Value('Bakery Run'),
+            timestamp: DateTime(now.year, now.month, 7, 11, 0),
+          ),
+        );
+        await db.into(db.transactions).insert(
+          TransactionsCompanion.insert(
+            amount: 950,
+            type: 'expense',
+            categoryId: transport.id,
+            note: const Value('Metro Pass'),
+            timestamp: DateTime(now.year, now.month, 8, 9, 0),
+          ),
+        );
+
+        final monthStart = DateTime(now.year, now.month, 1);
+        final monthEnd =
+            DateTime(now.year, now.month + 1, 0, 23, 59, 59, 999);
+        final params = DrillDownParams(
+          categoryName: 'Food & Dining',
+          start: monthStart,
+          end: monthEnd,
+          transactionType: 'expense',
+          excludeNonConsumption: false,
+        );
+
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        // 1. Test View Category deep link to AllTransactionsScreen
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              databaseProvider.overrideWithValue(db),
+              userSettingsProvider.overrideWith((ref) => Stream.value(null)),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.darkTheme,
+              home: Scaffold(
+                body: ChartDrillDownSheet(
+                  params: params,
+                  budgetCeiling: 5000,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Avg/Tx: '), findsOneWidget);
+        expect(find.text('Peak: '), findsOneWidget);
+        expect(find.text('Budget: '), findsOneWidget);
+        expect(find.text('View Category'), findsOneWidget);
+        expect(find.text('Get Insights'), findsOneWidget);
+        expect(find.text('Team Dinner'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('View Category'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AllTransactionsScreen), findsOneWidget);
+        expect(find.text('Team Dinner'), findsOneWidget);
+        expect(find.text('Metro Pass'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+
+        // 2. Test Get Insights deep link to InsightsScreen
+        await tester.tap(find.text('Get Insights'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(InsightsScreen), findsOneWidget);
+        expect(find.text('Food & Dining Deep Dive'), findsOneWidget);
+        expect(find.text('View Category Transactions'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+
+        // 3. Test tapping a row inside ChartDrillDownSheet opens AddTransactionScreen
+        await tester.tap(find.text('Team Dinner'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AddTransactionScreen), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(milliseconds: 50));
+      },
+    );
+
+    testWidgets(
+      'AllTransactionsScreen deep-links cleanly into Savings Goals pseudo-category',
+      (tester) async {
+        final invest = await categoryByName('Investments', type: 'expense');
+        final food = await categoryByName('Food & Dining', type: 'expense');
+        final now = DateTime.now();
+
+        final goalId = await db.into(db.goals).insert(
+          GoalsCompanion.insert(
+            name: 'Emergency Reserve',
+            targetAmount: 100000,
+            deadline: DateTime(now.year + 1, now.month, 1),
+          ),
+        );
+
+        await db.into(db.transactions).insert(
+          TransactionsCompanion.insert(
+            amount: 5000,
+            type: 'expense',
+            categoryId: invest.id,
+            goalId: Value(goalId),
+            note: const Value('Goal Deposit'),
+            timestamp: DateTime(now.year, now.month, 4),
+          ),
+        );
+        await db.into(db.transactions).insert(
+          TransactionsCompanion.insert(
+            amount: 450,
+            type: 'expense',
+            categoryId: food.id,
+            note: const Value('Street Taco'),
+            timestamp: DateTime(now.year, now.month, 4),
+          ),
+        );
+
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              databaseProvider.overrideWithValue(db),
+              userSettingsProvider.overrideWith((ref) => Stream.value(null)),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.darkTheme,
+              home: AllTransactionsScreen(
+                initialMonth: DateTime(now.year, now.month),
+                initialType: 'capital',
+                initialCategoryName: 'Savings Goals',
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Goal Deposit'), findsOneWidget);
+        expect(find.text('Street Taco'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(milliseconds: 50));
+      },
+    );
+
+    testWidgets(
+      'BudgetAnalyticsCard Pool slice tap exposes deep links to drill-down and InsightsScreen',
+      (tester) async {
+        final stats = BudgetStats(
+          totalBudget: 12000,
+          totalSpent: 7500,
+          daysRemaining: 8,
+          categoryStats: [
+            CategoryBudgetStats(
+              id: 1,
+              name: 'Food & Dining',
+              icon: 'restaurant',
+              budget: 5000,
+              spent: 4200,
+            ),
+            CategoryBudgetStats(
+              id: 2,
+              name: 'Shopping',
+              icon: 'shopping_bag',
+              budget: 7000,
+              spent: 3300,
+            ),
+          ],
+          periodLabel: 'This Month',
+        );
+
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              databaseProvider.overrideWithValue(db),
+              userSettingsProvider.overrideWith((ref) => Stream.value(null)),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.darkTheme,
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: BudgetAnalyticsCard(stats: stats),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Pool'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Food & Dining').last);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Inspect Food & Dining'), findsOneWidget);
+        expect(find.text('Ledger'), findsOneWidget);
+        expect(find.text('Insights'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('Insights'));
+        await tester.pumpAndSettle();
+        expect(find.byType(InsightsScreen), findsOneWidget);
+        expect(find.text('Food & Dining Deep Dive'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(milliseconds: 50));
+      },
+    );
+
+    testWidgets(
+      'NetWorthAnalyticsCard Asset Mix slice filters My Assets & Liabilities list below',
+      (tester) async {
+        await db.into(db.assets).insert(
+          AssetsCompanion.insert(
+            name: 'Index Portfolio',
+            type: 'investment',
+            value: 350000,
+            isLiability: const Value(false),
+          ),
+        );
+        await db.into(db.assets).insert(
+          AssetsCompanion.insert(
+            name: 'Emergency Savings',
+            type: 'savings',
+            value: 150000,
+            isLiability: const Value(false),
+          ),
+        );
+
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              databaseProvider.overrideWithValue(db),
+              userSettingsProvider.overrideWith((ref) => Stream.value(null)),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.darkTheme,
+              home: const NetWorthScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Index Portfolio'), findsOneWidget);
+        expect(find.text('Emergency Savings'), findsOneWidget);
+
+        await tester.tap(find.text('Asset Mix'));
+        await tester.pumpAndSettle();
+
+        final assetMixLegend = find.descendant(
+          of: find.byType(NetWorthAnalyticsCard),
+          matching: find.text('Investments'),
+        );
+        await tester.ensureVisible(assetMixLegend);
+        await tester.pumpAndSettle();
+        await tester.tap(assetMixLegend);
+        await tester.pumpAndSettle();
+        expect(find.text('Filter Investments Below'), findsOneWidget);
+
+        await tester.ensureVisible(find.text('Filter Investments Below'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Filter Investments Below'));
+        await tester.pumpAndSettle();
+        expect(find.text('Clear Investments Filter'), findsOneWidget);
+        expect(find.text('Index Portfolio'), findsOneWidget);
+        expect(find.text('Emergency Savings'), findsNothing);
         expect(tester.takeException(), isNull);
 
         await tester.pumpWidget(const SizedBox());

@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/presentation/glass_widgets.dart';
-import '../../../core/theme/app_theme.dart';
 import '../../../core/database/database.dart';
 import '../../../core/providers/app_state_provider.dart';
 import '../../../core/utils/formatters.dart';
@@ -12,6 +11,7 @@ import '../../../core/utils/icon_helper.dart';
 import '../../transactions/services/transaction_classifier.dart';
 import '../../settings/screens/settings_screen.dart';
 import '../providers/budget_provider.dart';
+import '../widgets/budget_analytics_card.dart';
 import '../widgets/budget_summary_card.dart';
 import '../widgets/category_budget_card.dart';
 
@@ -63,16 +63,27 @@ class BudgetScreen extends ConsumerWidget {
 
                 // Summary Card
                 BudgetSummaryCard(stats: stats),
-                const SizedBox(height: 24),
+                const SizedBox(height: 16),
+
+                // Budget Charts (Budget vs Actual + Pool Allocation)
+                if (stats.categoryStats.isNotEmpty) ...[
+                  BudgetAnalyticsCard(stats: stats),
+                  const SizedBox(height: 24),
+                ] else
+                  const SizedBox(height: 8),
 
                 // Category breakdown header
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'Category Budgets',
-                      style: theme.textTheme.titleMedium,
+                    Expanded(
+                      child: Text(
+                        'Category Budgets',
+                        style: theme.textTheme.titleMedium,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
+                    const SizedBox(width: 8),
                     Text(
                       '${stats.categoryStats.length} categories',
                       style: theme.textTheme.bodySmall,
@@ -88,6 +99,10 @@ class BudgetScreen extends ConsumerWidget {
                     child: CategoryBudgetCard(
                       stats: category,
                       onEdit: () => _showEditBudget(context, ref, category),
+                      confirmDelete: () =>
+                          _confirmRemoveBudget(context, category),
+                      onDelete: () =>
+                          _removeCategoryBudget(context, ref, category),
                     ),
                   ),
                 ),
@@ -117,6 +132,52 @@ class BudgetScreen extends ConsumerWidget {
           : null,
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
     );
+  }
+
+  Future<bool?> _confirmRemoveBudget(
+    BuildContext context,
+    CategoryBudgetStats category,
+  ) {
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Remove ${category.name} Budget?'),
+        content: Text(
+          'This will clear the monthly spending limit for ${category.name}. Existing transactions will not be deleted.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+            ),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _removeCategoryBudget(
+    BuildContext context,
+    WidgetRef ref,
+    CategoryBudgetStats category,
+  ) async {
+    await ref.read(updateCategoryBudgetProvider)(category.id, 0);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Budget removed for ${category.name}'),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
   }
 
   Widget _buildNoBudgetView(BuildContext context, WidgetRef ref) {
